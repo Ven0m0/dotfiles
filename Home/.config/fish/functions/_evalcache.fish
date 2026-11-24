@@ -31,7 +31,7 @@ function _evalcache -d "Cache command output with mtime tracking"
     set -q FISH_EVALCACHE_DIR; or set -gx FISH_EVALCACHE_DIR "$XDG_CACHE_HOME/fish-evalcache"
     set -q __EVALCACHE_RUNNING; and command $argv && return
     
-    set -l hash (string join \n $argv | command -q md5sum && md5sum | cut -d' ' -f1 || md5)
+    set -l hash (string join \n -- $argv | begin; command -q md5sum; and md5sum | cut -d' ' -f1; or md5; end)
     set -l key __evalcache_$hash
     set -l exec_path (command -v $argv[1] 2>/dev/null)
     test -n "$exec_path"; or begin
@@ -77,7 +77,7 @@ end
 function _evalcache_async -d "Disk-only cache for async contexts"
     set -q argv[1]; or return
     set -q FISH_EVALCACHE_DIR; or set -gx FISH_EVALCACHE_DIR "$XDG_CACHE_HOME/fish-evalcache"
-    set -l hash (string join \n $argv | command -q md5sum && md5sum | cut -d' ' -f1 || md5)
+    set -l hash (string join \n -- $argv | begin; command -q md5sum; and md5sum | cut -d' ' -f1; or md5; end)
     set -l exec_path (command -v $argv[1] 2>/dev/null)
     test -n "$exec_path"; or return 127
     set -l mtime (stat -c %Y $exec_path 2>/dev/null || stat -f %m $exec_path 2>/dev/null || echo 0)
