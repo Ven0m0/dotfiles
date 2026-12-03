@@ -407,6 +407,7 @@ sddm-kcm
 sg3_utils
 shellcheck
 shellharden
+shelly
 shfmt
 skim
 smartmontools
