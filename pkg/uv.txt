@@ -1,5 +1,0 @@
-claudelint
-json-repair
-mdformat-shfmt
-mdminify
-superclaude

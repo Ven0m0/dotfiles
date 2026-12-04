@@ -73,18 +73,32 @@ pkg_install() {
   local kind="$1"
   shift
   case "$PKG_MGR" in
-    shelly) shelly install "$kind" --needed --no-confirm "$@" ;;
+    shelly)
+      if [[ $kind == aur ]]; then
+        # Shelly cannot auto-accept the PKGBUILD security review. Without a
+        # TTY it declines the review and cancels the whole transaction.
+        if [[ ! -t 0 ]]; then
+          warn "Shelly AUR install needs an interactive terminal for PKGBUILD review; skipping."
+          return 1
+        fi
+        shelly install aur --needed "$@"
+      else
+        shelly install standard --needed --no-confirm "$@"
+      fi
+      ;;
+    pacman) sudo pacman -S --needed --noconfirm "$@" ;;
     *) "$PKG_MGR" -S --needed --noconfirm "$@" ;;
   esac
 }
 
 # Full repository sync + system upgrade.
 pkg_upgrade() {
-  if [[ $PKG_MGR == shelly ]]; then
-    shelly upgrade standard --no-confirm
-  else
-    sudo pacman -Syu --noconfirm
-  fi
+  case "$PKG_MGR" in
+    shelly) shelly upgrade standard --no-confirm ;;
+    paru | yay) "$PKG_MGR" -Syu --noconfirm ;;
+    pacman) sudo pacman -Syu --noconfirm ;;
+    *) die "Unsupported package manager: $PKG_MGR" ;;
+  esac
 }
 
 # Remove orphaned packages (and let Shelly check for corrupted archives).
@@ -100,6 +114,114 @@ pkg_purify() {
   log "Removing ${#orphans[@]} orphans..."
   try sudo pacman -Rns --noconfirm "${orphans[@]}"
 }
+
+# --- Package database health ---
+
+pkg_manager_running() {
+  pgrep -x 'pacman|shelly|paru|yay' > /dev/null 2>&1
+}
+
+# A stale /var/lib/pacman/db.lck aborts every transaction. Only remove it when
+# no package manager is actually running.
+clear_stale_pkg_lock() {
+  local lock=/var/lib/pacman/db.lck
+  [[ -e $lock ]] || return 0
+
+  local i
+  for i in {1..15}; do
+    pkg_manager_running || break
+    sleep 2
+  done
+  if pkg_manager_running; then
+    warn "A package manager is still running; not removing $lock."
+    return 1
+  fi
+
+  warn "Removing stale pacman lock: $lock"
+  sudo rm -f -- "$lock"
+}
+
+# Rebuild the sync databases. Deleting the sync DBs is safe: pacman downloads
+# them again, while the local package database is left untouched.
+refresh_pkg_db() {
+  log "Refreshing package databases..."
+  if sudo pacman -Syy --noconfirm; then
+    return 0
+  fi
+  warn "Database refresh failed; removing sync databases and retrying..."
+  sudo sh -c 'rm -f /var/lib/pacman/sync/*.db /var/lib/pacman/sync/*.db.sig'
+  sudo pacman -Syy --noconfirm || warn "Package database refresh still failing."
+}
+
+# Verify the local and sync databases are readable before a batch; repair the
+# sync databases if needed.
+ensure_pkg_db() {
+  clear_stale_pkg_lock || return 1
+
+  local sync_ok=0 local_ok=0
+  pacman -Slq > /dev/null 2>&1 && sync_ok=1
+  pacman -Qq > /dev/null 2>&1 && local_ok=1
+
+  if ((sync_ok && local_ok)); then
+    return 0
+  fi
+
+  if ((!sync_ok)); then
+    warn "Package sync database is unreadable; attempting repair..."
+    refresh_pkg_db
+  fi
+  if ((!local_ok)); then
+    warn "Local package database is unreadable."
+    if sudo pacman -Dk > /dev/null 2>&1; then
+      warn "Local database check passed after refresh; continuing."
+    else
+      warn "Local database check failed. Restore /var/lib/pacman/local from a backup or reinstall pacman."
+      return 1
+    fi
+  fi
+
+  pacman -Slq > /dev/null 2>&1 && pacman -Qq > /dev/null 2>&1
+}
+
+# Split requested repo packages into available and missing sets. Missing names
+# are usually AUR-only packages that were placed in the repo list by mistake.
+FILTER_OK=()
+FILTER_MISSING=()
+filter_repo_pkgs() {
+  local -A available=()
+  local pkg
+  while IFS= read -r pkg; do
+    available["$pkg"]=1
+  done < <(pacman -Slq 2> /dev/null || true)
+
+  FILTER_OK=()
+  FILTER_MISSING=()
+  for pkg in "$@"; do
+    if [[ -n ${available[$pkg]:-} ]]; then
+      FILTER_OK+=("$pkg")
+    else
+      FILTER_MISSING+=("$pkg")
+    fi
+  done
+}
+
+# Keep transactions small so one corrupt database cannot fail the whole list,
+# and check the database before every chunk.
+install_chunks() {
+  local kind="$1"
+  shift
+  local -a pkgs=("$@")
+  local chunk=50 i rc=0
+  for ((i = 0; i < ${#pkgs[@]}; i += chunk)); do
+    ensure_pkg_db || {
+      warn "Package database check failed; skipping this chunk."
+      return 1
+    }
+    install_batch "$kind" "${pkgs[@]:i:chunk}" || rc=1
+  done
+  return "$rc"
+}
+
 run_url() {
   local url="$1"
   local sha256="${2:-}"
@@ -263,14 +385,10 @@ install_batch() {
   fi
 
   if (($# == 1)); then
-    # pkg/pacman.txt contains a few AUR-only names (and vice versa), so when
-    # Shelly is in charge retry a failed package against the other source.
-    if [[ $PKG_MGR == shelly ]]; then
-      local other=standard
-      [[ $kind == standard ]] && other=aur
-      if pkg_install "$other" "$1"; then
-        return 0
-      fi
+    # An AUR name may have moved into the repositories. Only retry in this
+    # direction; repo -> AUR would trigger unwanted PKGBUILD reviews.
+    if [[ $kind == aur ]] && pkg_install standard "$1"; then
+      return 0
     fi
     warn "Failed to install: $1"
     return 1
@@ -288,18 +406,57 @@ install_batch() {
 
 install_pkgs() {
   detect_pkg_mgr
+  ensure_pkg_db || die "Package database is corrupt or busy; repair it and rerun setup."
+
+  # Bootstrap essentials first so dotfiles deployment never depends on the
+  # full package list succeeding.
+  log "Installing bootstrap packages..."
+  install_batch standard git yadm stow rsync \
+    || warn "Bootstrap package installation reported errors; continuing."
+
   log "Installing repository packages with $PKG_MGR..."
-  local -a repo_pkgs
+  local -a repo_pkgs=()
   mapfile -t repo_pkgs < <(load_pkgs pacman)
+  local -a repo_ok=() repo_missing=()
   if ((${#repo_pkgs[@]} > 0)); then
-    install_batch standard "${repo_pkgs[@]}" || warn "Some repository packages failed"
+    if pacman -Slq > /dev/null 2>&1; then
+      filter_repo_pkgs "${repo_pkgs[@]}"
+      repo_ok=("${FILTER_OK[@]}")
+      repo_missing=("${FILTER_MISSING[@]}")
+      if ((${#repo_missing[@]} > 0)); then
+        warn "Not in configured repositories (deferring to AUR): ${repo_missing[*]}"
+      fi
+    else
+      warn "Package database still unreadable; installing the unfiltered repository list."
+      repo_ok=("${repo_pkgs[@]}")
+    fi
+    if ((${#repo_ok[@]} > 0)); then
+      install_chunks standard "${repo_ok[@]}" || warn "Some repository packages failed"
+    fi
   fi
 
   log "Installing AUR packages with $PKG_MGR..."
-  local -a aur_pkgs
+  local -a aur_pkgs=()
   mapfile -t aur_pkgs < <(load_pkgs aur)
+  # Repo names that are actually AUR-only are retried here.
+  if ((${#repo_missing[@]} > 0)); then
+    aur_pkgs+=("${repo_missing[@]}")
+  fi
   if ((${#aur_pkgs[@]} > 0)); then
-    install_batch aur "${aur_pkgs[@]}" || warn "Some AUR packages failed"
+    if [[ $PKG_MGR == shelly && ! -t 0 ]]; then
+      warn "No TTY for Shelly PKGBUILD review; skipping AUR packages."
+      warn "Run setup.sh interactively to review and install: ${aur_pkgs[*]}"
+      return 0
+    fi
+    local -A seen=()
+    local -a aur_unique=()
+    local pkg
+    for pkg in "${aur_pkgs[@]}"; do
+      [[ -n ${seen[$pkg]:-} ]] && continue
+      seen["$pkg"]=1
+      aur_unique+=("$pkg")
+    done
+    install_chunks aur "${aur_unique[@]}" || warn "Some AUR packages failed"
   fi
 }
 
@@ -365,6 +522,11 @@ setup_git() {
 readonly YADM_DIR="${HOME}/.local/share/yadm/repo.git"
 
 setup_dotfiles() {
+  if ! has yadm; then
+    detect_pkg_mgr
+    warn "yadm not found; attempting to install it..."
+    pkg_install standard yadm || warn "yadm installation failed"
+  fi
   has yadm || {
     warn "yadm not found, skipping dotfiles"
     return 0
@@ -590,6 +752,8 @@ main() {
       printf '  GIT_NAME, GIT_EMAIL  skip interactive git identity prompts\n'
       printf '  SETUP_PKG_MGR=shelly|paru|yay|pacman  override auto-detection\n'
       printf '                                                (default: shelly if present)\n'
+      printf '  AUR packages require an interactive terminal so Shelly can show\n'
+      printf '  the PKGBUILD review prompt.\n'
       printf '\nInstaller overrides (must be valid SHA-256 hashes):\n'
       printf '  AM_INSTALLER_COMMIT, AM_INSTALLER_SHA256\n'
       printf '  ZEROBREW_INSTALLER_URL, ZEROBREW_INSTALLER_SHA256\n'
