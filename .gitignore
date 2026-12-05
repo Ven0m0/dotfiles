@@ -265,3 +265,4 @@ gha-creds-*.json
 .omc/
 test_100
 .codegraph/
+.headroom/
