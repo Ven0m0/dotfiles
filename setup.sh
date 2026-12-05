@@ -166,11 +166,11 @@ ensure_pkg_db() {
     return 0
   fi
 
-  if ((!sync_ok)); then
+  if ((! sync_ok)); then
     warn "Package sync database is unreadable; attempting repair..."
     refresh_pkg_db
   fi
-  if ((!local_ok)); then
+  if ((! local_ok)); then
     warn "Local package database is unreadable."
     if sudo pacman -Dk > /dev/null 2>&1; then
       warn "Local database check passed after refresh; continuing."

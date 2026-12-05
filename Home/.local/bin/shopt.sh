@@ -90,11 +90,11 @@ elif [[ -d $target ]]; then
 else
   files=("$target")
 fi
-((${#files[@]} == 0 && !compile && !concat)) && {
+((${#files[@]} == 0 && ! compile && ! concat)) && {
   clog "No scripts found"
   exit 0
 }
-[[ ${#files[@]} -gt 1 && -n $output && $output != - ]] && ((!compile && !concat)) && die "Multiple files require -c/--compile"
+[[ ${#files[@]} -gt 1 && -n $output && $output != - ]] && ((! compile && ! concat)) && die "Multiple files require -c/--compile"
 
 # AWK script:  strip comments/blank lines, keep shebang
 read -r -d '' AWK_STRIP << 'AWK' || :
@@ -295,6 +295,6 @@ else
   done
 
   if ((${#out_files[@]} > 0)); then
-    shellcheck -a -x -s bash -f diff "${out_files[@]}" 2>/dev/null | patch -p1 -d / &>/dev/null || :
+    shellcheck -a -x -s bash -f diff "${out_files[@]}" 2> /dev/null | patch -p1 -d / &> /dev/null || :
   fi
 fi

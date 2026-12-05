@@ -5,21 +5,29 @@
 # yadm checks out this file to ~/.config/yadm/bootstrap (worktree = ~).
 # deploy_home() then rsyncs Home/.config/yadm/bootstrap → ~/.config/yadm/bootstrap,
 # keeping both copies in sync.  Keep this file identical to Home/.config/yadm/bootstrap.
-set -euo pipefail; shopt -s nullglob globstar
-export LC_ALL=C; IFS=$'\n\t'
-s=${BASH_SOURCE[0]}; [[ $s != /* ]] && s=$PWD/$s; cd -P -- "${s%/*}"
-has(){ command -v -- "$1" &>/dev/null; }
-info(){ printf '==> %s\n' "$*"; }
-warn(){ printf '==> WARNING: %s\n' "$*"; }
-die(){ printf '==> ERROR: %s\n' "$*" >&2; exit 1; }
-WORKTREE="$(yadm config core.worktree 2>/dev/null || printf '%s\n' "$HOME")"
+set -euo pipefail
+shopt -s nullglob globstar
+export LC_ALL=C
+IFS=$'\n\t'
+s=${BASH_SOURCE[0]}
+[[ $s != /* ]] && s=$PWD/$s
+cd -P -- "${s%/*}"
+has() { command -v -- "$1" &> /dev/null; }
+info() { printf '==> %s\n' "$*"; }
+warn() { printf '==> WARNING: %s\n' "$*"; }
+die() {
+  printf '==> ERROR: %s\n' "$*" >&2; exit 1
+}
+WORKTREE="$(yadm config core.worktree 2> /dev/null || printf '%s\n' "$HOME")"
 REPO_DIR="$WORKTREE"
 [[ -d $REPO_DIR ]] || die "Worktree not found: $REPO_DIR"
 info "YADM Bootstrap starting (worktree: $REPO_DIR)"
 yadm submodule update --recursive --init || warn "Submodules not initialized"
-deploy_home(){
+deploy_home() {
   local home_dir="${REPO_DIR}/Home"
-  [[ -d $home_dir ]] || { warn "Home/ not found: $home_dir"; return 0; }
+  [[ -d $home_dir ]] || {
+    warn "Home/ not found: $home_dir"; return 0
+  }
   info "Deploying Home/ → $HOME/"
   if has rsync; then
     rsync -a --delete --exclude='.git' --exclude='.gitignore' "${home_dir}/" "${HOME}/"
@@ -28,7 +36,7 @@ deploy_home(){
     cp -a "${home_dir}/." "${HOME}/"
   fi
 }
-install_base_deps(){
+install_base_deps() {
   info "Installing base dependencies..."
   if has pacman; then
     local -a pac_cmd=(sudo pacman)
@@ -45,13 +53,14 @@ install_base_deps(){
     warn "Unknown package manager; install deps manually."
   fi
 }
-configure_shell(){
+configure_shell() {
   info "Configuring shell environment..."
   mkdir -p "${HOME}/.config" "${HOME}/bin" "${HOME}/.local/bin"
   if has zsh; then
-    local zsh_path; zsh_path="$(command -v zsh)"
+    local zsh_path
+    zsh_path="$(command -v zsh)"
     if [[ ${SHELL:-} != "$zsh_path" ]]; then
-      chsh -s "$zsh_path" "$USER" 2>/dev/null || warn "Could not change shell; run: chsh -s $zsh_path"
+      chsh -s "$zsh_path" "$USER" 2> /dev/null || warn "Could not change shell; run: chsh -s $zsh_path"
     fi
   fi
   if has starship && [[ ! -f ${HOME}/.config/starship.toml ]]; then
@@ -60,7 +69,7 @@ configure_shell(){
   fi
   if has zoxide; then
     local zshrc="${ZDOTDIR:-$HOME}/.zshrc"
-    if [[ -f $zshrc ]] && ! grep -q 'zoxide init' "$zshrc" 2>/dev/null; then
+    if [[ -f $zshrc ]] && ! grep -q 'zoxide init' "$zshrc" 2> /dev/null; then
       {
         printf '\n# zoxide - smarter cd command\n'
         printf 'eval "$(zoxide init --cmd cd zsh)"\n'
@@ -68,7 +77,7 @@ configure_shell(){
     fi
   fi
 }
-deploy_system_configs(){
+deploy_system_configs() {
   if ! has stow; then
     warn "stow not installed; skipping etc/usr deployment."
     warn "Install stow: paru -S stow"
@@ -78,26 +87,30 @@ deploy_system_configs(){
   info "Linking system configs via stow..."
   local pkg
   for pkg in etc usr; do
-    [[ -d ${REPO_DIR}/${pkg} ]] || { warn "Missing dir: ${REPO_DIR}/${pkg}"; continue; }
+    [[ -d ${REPO_DIR}/${pkg} ]] || {
+      warn "Missing dir: ${REPO_DIR}/${pkg}"; continue
+    }
     info "Linking ${pkg}/ → / (stow)"
     (cd "$REPO_DIR" && sudo stow -t / -d . "$pkg") || warn "Failed to stow $pkg"
   done
 }
-setup_alternates(){
+setup_alternates() {
   info "Processing yadm alternates..."
-  yadm alt 2>/dev/null || warn "No alternate files to process"
+  yadm alt 2> /dev/null || warn "No alternate files to process"
 }
 # Import and apply the Konsave backup (best-effort, non-fatal).
-apply_konsave_profile(){
+apply_konsave_profile() {
   local profile_file="${REPO_DIR}/main.knsv" profile_name="main"
   if ! has konsave; then
     warn "konsave not installed; skipping KDE profile import."
     return 0
   fi
-  [[ -f $profile_file ]] || { warn "Konsave profile not found: $profile_file"; return 0; }
+  [[ -f $profile_file ]] || {
+    warn "Konsave profile not found: $profile_file"; return 0
+  }
   local profile_list="" profile_present=false
-  if profile_list="$(konsave -l 2>/dev/null)"; then
-    if [[ -n $profile_list ]] && grep -qF "$profile_name" <<<"$profile_list"; then
+  if profile_list="$(konsave -l 2> /dev/null)"; then
+    if [[ -n $profile_list ]] && grep -qF "$profile_name" <<< "$profile_list"; then
       profile_present=true
     fi
   else
@@ -113,25 +126,29 @@ apply_konsave_profile(){
     fi
   fi
   if [[ $profile_present == true ]]; then
-    konsave -a "$profile_name" || { warn "Failed to apply Konsave profile: $profile_name"; return 0; }
+    konsave -a "$profile_name" || {
+      warn "Failed to apply Konsave profile: $profile_name"; return 0
+    }
   fi
 }
-enable_autocommit_services(){
+enable_autocommit_services() {
   info "Enabling dotfiles auto-commit systemd units..."
   local bin="${HOME}/.local/bin/dotfiles-autocommit.sh"
-  [[ -f $bin ]] && chmod +x "$bin" || { warn "dotfiles-autocommit.sh not found; skipping."; return 0; }
-  if ! systemctl --user daemon-reload 2>/dev/null; then
+  [[ -f $bin ]] && chmod +x "$bin" || {
+    warn "dotfiles-autocommit.sh not found; skipping."; return 0
+  }
+  if ! systemctl --user daemon-reload 2> /dev/null; then
     warn "systemctl daemon-reload failed (no user session?); skipping auto-commit setup."
     return 0
   fi
-  systemctl --user enable --now dotfiles-autocommit.timer 2>/dev/null \
+  systemctl --user enable --now dotfiles-autocommit.timer 2> /dev/null \
     || warn "Failed to enable dotfiles-autocommit.timer"
-  systemctl --user enable dotfiles-shutdown.service 2>/dev/null \
+  systemctl --user enable dotfiles-shutdown.service 2> /dev/null \
     || warn "Failed to enable dotfiles-shutdown.service"
-  systemctl --user enable dotfiles-boot.service 2>/dev/null \
+  systemctl --user enable dotfiles-boot.service 2> /dev/null \
     || warn "Failed to enable dotfiles-boot.service"
 }
-main(){
+main() {
   deploy_home
   install_base_deps
   configure_shell

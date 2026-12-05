@@ -32,7 +32,7 @@ cmd_install() {
   local repo="${1:-}" tag="" path="$HOME/.local/bin"
   [[ -z $repo ]] && die "Usage: $0 install OWNER/REPO [-t TAG] [-p PATH]"
   shift 1
-  while getopts "t:p:" opt; do case $opt in t) tag="$OPTARG" ;; p) path="$OPTARG" ;; esac done
+  while getopts "t:p:" opt; do case $opt in t) tag="$OPTARG" ;; p) path="$OPTARG" ;; esac; done
   log "Fetching assets for $repo ${tag:+($tag)}..."
   local assets
   mapfile -t assets < <(gh release view "${tag:-}" --repo "$repo" --json assets -q ".assets[].name")
@@ -61,7 +61,7 @@ cmd_maint() {
     mode=$1
     shift
   }
-  while getopts "dyv" opt; do case $opt in d) dry=1 ;; y) yes=1 ;; esac done
+  while getopts "dyv" opt; do case $opt in d) dry=1 ;; y) yes=1 ;; esac; done
   if [[ $mode =~ update|both ]]; then
     log "Updating remotes..."
     ((dry)) || {

@@ -6,8 +6,8 @@
 [[ $- != *i* ]] && return
 
 # ---[ Helpers ]---
-has(){ command -v -- "$1" &>/dev/null; }
-ifsrc(){ [[ -f $1 ]] && source "$1"; }
+has() { command -v -- "$1" &> /dev/null; }
+ifsrc() { [[ -f $1 ]] && source "$1"; }
 
 # ---[ P10k Instant Prompt ]---
 ifsrc "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"

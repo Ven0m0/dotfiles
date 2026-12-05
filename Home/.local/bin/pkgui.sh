@@ -163,7 +163,7 @@ _pkgui_search_aur_rpc() {
     local url="https://aur.archlinux.org/rpc/?v=5&type=info"
     for n in "${batch[@]}"; do url+="&arg[]=$n"; done
     local info_raw
-    info_raw=$(curl -fsSL "$url" 2>/dev/null)
+    info_raw=$(curl -fsSL "$url" 2> /dev/null)
     [[ -z "$info_raw" ]] && continue
 
     jq -j '.results[] | .Name, "\u0000",

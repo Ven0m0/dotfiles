@@ -79,7 +79,7 @@ if [[ $- =~ i ]]; then
         builtin fc -lnr -2147483648 \
           | last_hist=$(HISTTIMEFORMAT='' builtin history 1) command perl -n -l0 -e "$script" \
           | FZF_DEFAULT_OPTS=$(__fzf_defaults "" "-n2..,.. --scheme=history --bind=ctrl-r:toggle-sort --wrap-sign '"$'\t'"↳ ' --highlight-line ${FZF_CTRL_R_OPTS-} +m --read0") \
-          FZF_DEFAULT_OPTS_FILE='' "$(__fzfcmd)" --query "$READLINE_LINE"
+            FZF_DEFAULT_OPTS_FILE='' "$(__fzfcmd)" --query "$READLINE_LINE"
       ) || return
       READLINE_LINE=$(command perl -pe 's/^\d*\t//' <<< "$output")
       if [[ -z $READLINE_POINT ]]; then
@@ -106,7 +106,7 @@ if [[ $- =~ i ]]; then
           |
           # ( <counter>$'\t'<lines>$'\000' )*
           FZF_DEFAULT_OPTS=$(__fzf_defaults "" "-n2..,.. --scheme=history --bind=ctrl-r:toggle-sort --wrap-sign '"$'\t'"↳ ' --highlight-line ${FZF_CTRL_R_OPTS-} +m --read0") \
-          FZF_DEFAULT_OPTS_FILE='' "$(__fzfcmd)" --query "$READLINE_LINE"
+            FZF_DEFAULT_OPTS_FILE='' "$(__fzfcmd)" --query "$READLINE_LINE"
       ) || return
       READLINE_LINE=${output#*$'\t'}
       if [[ -z $READLINE_POINT ]]; then
@@ -554,7 +554,7 @@ if [[ $- =~ i ]]; then
 
       selected=$(
         FZF_DEFAULT_OPTS=$(__fzf_defaults "--reverse" "${FZF_COMPLETION_OPTS-} $str_arg") \
-        FZF_DEFAULT_OPTS_FILE='' \
+          FZF_DEFAULT_OPTS_FILE='' \
           __fzf_comprun "${rest[0]}" "${args[@]}" -q "$cur" | eval "$post" | command tr '\n' ' '
       )
       selected=${selected% } # Strip trailing space not to repeat "-o nospace"

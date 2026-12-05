@@ -16,7 +16,7 @@ for c in curl wget2 wget; do has "$c" && HTTP="$c" && break; done
 [[ -z ${HTTP:-} ]] && die "curl/wget required"
 for f in sk fzf; do has "$f" && FZF="$f" && break; done
 [[ -z ${FZF:-} ]] && die "sk/fzf required"
-get() { case "$HTTP" in curl) curl -fsL "$@" ;; wget*) "$HTTP" -qO- "$@" ;; esac }
+get() { case "$HTTP" in curl) curl -fsL "$@" ;; wget*) "$HTTP" -qO- "$@" ;; esac; }
 readonly CHT_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/cht_list" CHT_URL="cheat.sh"
 cache() {
   [[ -f $CHT_CACHE && -n "$(find "$CHT_CACHE" -mtime -7 2> /dev/null)" ]] && return

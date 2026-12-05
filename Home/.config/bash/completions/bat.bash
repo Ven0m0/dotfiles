@@ -17,9 +17,9 @@ __bat_escape_completions() {
   # Use it if available, as -o filenames is semantically incorrect if
   # we are not actually completing filenames, and it has side effects
   # (e.g. adds trailing slash to candidates matching present dirs).
-  if ((\
-    BASH_VERSINFO[0] > 4 || \
-    BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] > 0)) \
+  if ((
+    BASH_VERSINFO[0] > 4
+      || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] > 0)) \
       ; then
     local i
     for i in ${!COMPREPLY[*]}; do

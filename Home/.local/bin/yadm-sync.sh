@@ -79,7 +79,7 @@ sync_pull() {
     warn "DRY RUN - No files modified"
   else
     # Remove backup dir if nothing was actually overwritten
-    find "$backup_dir" -maxdepth 0 -empty -exec rmdir {} \; 2>/dev/null || true
+    find "$backup_dir" -maxdepth 0 -empty -exec rmdir {} \; 2> /dev/null || true
     [[ -d $backup_dir ]] && warn "Overwritten files backed up → $backup_dir"
     ok "Dotfiles deployed to home directory"
   fi

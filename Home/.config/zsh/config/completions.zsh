@@ -81,9 +81,9 @@ zstyle ':completion:*:cd:*' ignore-parents parent pwd
 # ---[ Custom Completions ]---
 # Docker compose services
 if has docker; then
-  _docker_compose_services(){
+  _docker_compose_services() {
     local -a services
-    services=(${(f)"$(docker compose config --services 2>/dev/null)"})
+    services=(${(f)"$(docker compose config --services 2> /dev/null)"})
     _describe service services
   }
   compdef _docker_compose_services docker-compose
@@ -91,9 +91,9 @@ fi
 
 # Git branch completion for custom aliases
 if has git; then
-  _git_branches(){
+  _git_branches() {
     local -a branches
-    branches=(${(f)"$(git branch --format='%(refname:short)' 2>/dev/null)"})
+    branches=(${(f)"$(git branch --format='%(refname:short)' 2> /dev/null)"})
     _describe branch branches
   }
   compdef _git_branches gco gb gbd
@@ -108,12 +108,12 @@ fi
 # Generate completions for Rust tools
 if has rustup; then
   mkdir -p "$ZDOTDIR/completions"
-  rustup completions zsh >"$ZDOTDIR/completions/_rustup" 2>/dev/null
-  rustup completions zsh cargo >"$ZDOTDIR/completions/_cargo" 2>/dev/null
+  rustup completions zsh > "$ZDOTDIR/completions/_rustup" 2> /dev/null
+  rustup completions zsh cargo > "$ZDOTDIR/completions/_cargo" 2> /dev/null
 fi
 
 # Autoload all completion functions
-autoload -Uz ${ZDOTDIR}/completions/*(:t) 2>/dev/null
+autoload -Uz ${ZDOTDIR}/completions/*(:t) 2> /dev/null
 
 # ---[ Menu Selection Bindings ]---
 # Accept completion and execute

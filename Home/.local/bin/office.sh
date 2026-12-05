@@ -9,7 +9,7 @@ die() {
 }
 has() { command -v "$1" &> /dev/null; }
 req() { has "$1" || die "missing: $1"; }
-img_opt() { case $1 in *.png) has oxipng && oxipng -q -o2 "$1" || has optipng && optipng -q "$1" ;; *.jpg | *.jpeg) has jpegoptim && jpegoptim -q -s "$1" ;; esac }
+img_opt() { case $1 in *.png) has oxipng && oxipng -q -o2 "$1" || has optipng && optipng -q "$1" ;; *.jpg | *.jpeg) has jpegoptim && jpegoptim -q -s "$1" ;; esac; }
 pdf_opt() {
   local p=$1 mode=$2
   local t="${p%.*}-t.pdf" s=$([[ $mode == lossy ]] && printf ebook || printf prepress)
