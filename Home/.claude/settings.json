@@ -1,0 +1,380 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "cleanupPeriodDays": 7,
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "CLAUDE_CODE_ATTRIBUTION_HEADER": "0",
+    "DISABLE_NON_ESSENTIAL_MODEL_CALLS": "1",
+    "CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY": "3",
+    "CLAUDE_CODE_AUTOCOMPACT_PCT_OVERRIDE": "50",
+    "ENABLE_TOOL_SEARCH": "true",
+    "ENABLE_LSP_TOOL": "1",
+    "USE_BUILTIN_RIPGREP": "1",
+    "PYTHONOPTIMIZE": "1",
+    "BUN_OPTIONS": "--bun --prefer-offline --prefer-latest --silent",
+    "CONTEXT_MODE_NO_BUN": "1",
+    "CLAUDE_CODE_NO_FLICKER": "1",
+    "ENABLE_PROMPT_CACHING_1H": "1",
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_BUG_COMMAND": "1",
+    "MAX_THINKING_TOKENS": "8192",
+    "BASH_DEFAULT_TIMEOUT_MS": "120000",
+    "BASH_MAX_TIMEOUT_MS": "600000",
+    "BASH_MAX_OUTPUT_LENGTH": "16384",
+    "MCP_TIMEOUT": "60000",
+    "MCP_TOOL_TIMEOUT": "1800000",
+    "MAX_MCP_OUTPUT_TOKENS": "12000",
+    "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS": "8192",
+    "RTK_TELEMETRY_DISABLED": "1"
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "includeCoAuthoredBy": false,
+  "permissions": {
+    "allow": [
+      "mcp__codegraph__codegraph_explore",
+      "mcp__codegraph__codegraph_search",
+      "mcp__codegraph__codegraph_node",
+      "mcp__codegraph__codegraph_callers",
+      "mcp__codegraph__codegraph_callees",
+      "mcp__codegraph__codegraph_impact",
+      "mcp__codegraph__codegraph_files",
+      "mcp__codegraph__codegraph_status",
+      "mcp__obsidian-hybrid-search__search",
+      "mcp__obsidian-hybrid-search__read",
+      "mcp__obsidian-hybrid-search__status",
+      "mcp__obsidian-hybrid-search__reindex",
+      "WebSearch",
+      "WebFetch(domain:*)",
+      "Bash(ssh *)",
+      "Bash(ssh-keygen -F *)",
+      "Bash(ssh-add -l)",
+      "Bash(rtk:*)",
+      "Bash(gh:*)"
+    ],
+    "deny": [
+      "mcp__patchright__browser_install",
+      "mcp__claude_ai_github",
+      "Read(~/.git-credentials)",
+      "Edit(~/.git-credentials)",
+      "Read(~/.claude/.credentials.json)",
+      "Edit(~/.claude/.credentials.json)",
+      "Read(~/.ssh/id_*)",
+      "Edit(~/.ssh/id_*)",
+      "Read(~/.mcp-auth/**)",
+      "Edit(~/.mcp-auth/**)",
+      "Read(~/.gnupg/**)",
+      "Edit(~/.gnupg/**)"
+    ],
+    "ask": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean -fd:*)",
+      "Bash(npm publish:*)",
+      "Read(~/.npmrc)",
+      "Edit(~/.npmrc)"
+    ],
+    "defaultMode": "auto"
+  },
+  "model": "opusplan",
+  "enableAllProjectMcpServers": true,
+  "skillOverrides": {
+    "merge-to-main": "user-invocable-only",
+    "repo-janitor": "user-invocable-only",
+    "dead-code-cleanup": "user-invocable-only",
+    "find-skills": "user-invocable-only",
+    "strategic-planning": "user-invocable-only",
+    "agent-browser": "name-only",
+    "todo-scan": "user-invocable-only",
+    "mc-repack-optimize": "user-invocable-only",
+    "adb": "user-invocable-only",
+    "conserve:action-first-output": "off",
+    "conserve:agent-expenditure": "off",
+    "conserve:clear-context": "off",
+    "conserve:cpu-gpu-performance": "off",
+    "conserve:decisive-action": "off",
+    "conserve:mcp-code-execution": "off",
+    "cli-hub-meta-skill": "off",
+    "oh-my-claudecode:agent-doc-discipline": "off",
+    "oh-my-claudecode:architecture-survey": "off",
+    "oh-my-claudecode:ask-navigator": "off",
+    "oh-my-claudecode:configure-notifications": "off",
+    "oh-my-claudecode:deepinit": "off",
+    "oh-my-claudecode:diagram": "off",
+    "oh-my-claudecode:drydock": "off",
+    "oh-my-claudecode:graph": "off",
+    "oh-my-claudecode:harbor": "off",
+    "oh-my-claudecode:intent": "off",
+    "oh-my-claudecode:launch": "off",
+    "oh-my-claudecode:loft": "off",
+    "oh-my-claudecode:map": "off",
+    "oh-my-claudecode:pr": "off",
+    "oh-my-claudecode:psm": "off",
+    "oh-my-claudecode:refit": "off",
+    "oh-my-claudecode:session-flow": "off",
+    "oh-my-claudecode:skillify": "off",
+    "oh-my-claudecode:self-improve": "off",
+    "oh-my-claudecode:visual-verdict": "off",
+    "oh-my-claudecode:hud": "off",
+    "oh-my-claudecode:compact": "off",
+    "cli-anything:refine": "off",
+    "cli-anything:test": "off",
+    "cli-anything:validate": "off"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude"
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/rtk-advisor.sh\"",
+            "timeout": 10,
+            "statusMessage": "Checking rtk coverage..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/guard-secrets.sh\"",
+            "timeout": 60,
+            "statusMessage": "Scanning for secrets..."
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "headroom init hook ensure --profile init-user --marker headroom-init-claude",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/validate-edit.sh\"",
+            "timeout": 90,
+            "statusMessage": "Validating edited file..."
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/context-mode-cache-heal.mjs\""
+          },
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/context-mode-no-webfetch.mjs\""
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vault=\"$HOME/Nextcloud/obsidian-vault\"; cwd=${CLAUDE_PROJECT_DIR:-$PWD}; [[ ${cwd%/} == \"$vault\" ]] || jq -cn --arg v \"$vault\" '{hookSpecificOutput:{hookEventName:\"SessionStart\",additionalContext:(\"MANDATORY: canonical memory is the Obsidian vault at \"+$v+\" (see global CLAUDE.md #Memory). Before ending this task, write any durable learning (preference, decision+why, root-caused bug, correction, worked-out topic) as an atomic note there -- don'\\''t wait to be asked.\")}}'",
+            "timeout": 10,
+            "statusMessage": "Checking second-brain vault"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "headroom init hook ensure --profile init-user --marker headroom-init-claude",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[[ -n $PI_CODING_AGENT && -z $PI_CLAUDE_HOOKS ]] && exit 0; exec codegraph prompt-hook"
+          }
+        ]
+      }
+    ]
+  },
+  "enableWorkflows": true,
+  "workflowKeywordTriggerEnabled": false,
+  "statusLine": {
+    "type": "command",
+    "command": "node \"$HOME/.claude/hud/omc-hud.mjs\""
+  },
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": false,
+    "skill-creator@claude-plugins-official": true,
+    "github@claude-plugins-official": false,
+    "claude-md-management@claude-plugins-official": true,
+    "claude-code-setup@claude-plugins-official": true,
+    "rust-analyzer-lsp@claude-plugins-official": true,
+    "basedpyright@claude-code-lsps": true,
+    "vscode-langservers@claude-code-lsps": true,
+    "vtsls@claude-code-lsps": true,
+    "ponytail@ponytail": true,
+    "context-mode@context-mode": true,
+    "ty@claude-code-lsps": false,
+    "oh-my-claudecode@omc": true,
+    "remember@claude-plugins-official": false,
+    "bash-language-server@claude-code-lsps": false,
+    "clangd-lsp@claude-plugins-official": false,
+    "mdbase-lsp@claude-code-lsps": false,
+    "cli-anything@cli-anything": false,
+    "desktop-commander@claude-plugins-official": false,
+    "playwright@claude-plugins-official": false,
+    "conserve@claude-night-market": true,
+    "mattpocock-skills@claude-plugins-official": true,
+    "vercel@anthropic-plugin-directory": false,
+    "jdtls@claude-code-lsps": true,
+    "leyline@claude-night-market": true,
+    "headroom@headroom-marketplace": true
+  },
+  "extraKnownMarketplaces": {
+    "context-mode": {
+      "source": {
+        "source": "github",
+        "repo": "mksglu/context-mode"
+      }
+    },
+    "oh-my-claudecode": {
+      "source": {
+        "source": "github",
+        "repo": "Yeachan-Heo/oh-my-claudecode"
+      }
+    },
+    "claude-code-lsps": {
+      "source": {
+        "source": "github",
+        "repo": "Piebald-AI/claude-code-lsps"
+      }
+    },
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "cli-anything": {
+      "source": {
+        "source": "github",
+        "repo": "HKUDS/CLI-Anything"
+      }
+    },
+    "claude-config-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "Ven0m0/claude-config"
+      }
+    },
+    "claude-night-market": {
+      "source": {
+        "source": "github",
+        "repo": "athola/claude-night-market"
+      }
+    },
+    "headroom-marketplace": {
+      "source": {
+        "source": "github",
+        "repo": "headroomlabs-ai/headroom"
+      }
+    }
+  },
+  "alwaysThinkingEnabled": false,
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-sonnet-5": {
+      "effortLevel": "medium"
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "high"
+    },
+    "claude-fable-5-1": {
+      "effortLevel": "xhigh"
+    }
+  },
+  "advisorModel": "claude-opus-5-5",
+  "showClearContextOnPlanAccept": true,
+  "askUserQuestionTimeout": "never",
+  "modelProposedGoals": "auto",
+  "pluginConfigs": {
+    "cc-plugin-agents-md@builtin": {
+      "options": {
+        "instructionFiles": "claude-md-and-agents-md"
+      }
+    }
+  },
+  "autoUpdatesChannel": "latest",
+  "tui": "fullscreen",
+  "voice": {
+    "enabled": false,
+    "mode": "hold"
+  },
+  "prefersReducedMotion": true,
+  "autoMemoryEnabled": true,
+  "skipDangerousModePermissionPrompt": true,
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark",
+  "autoCompactEnabled": true,
+  "teammateMode": "in-process",
+  "crossSessionInbound": "accept",
+  "autoMode": {
+    "environment": [
+      "### Org-wide (context, then trust, then sensitivity)",
+      "**Organization**: None configured",
+      "**Cloud provider(s)**: None configured",
+      "**Repository visibility**: assume private unless the remote host and repo name indicate otherwise — this repo has no remotes configured; assume private",
+      "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
+      "**Secrets management**: None configured",
+      "**Default / protected branches**: unknown — origin/HEAD unset; remote not queryable",
+      "**CI/CD deploy targets**: None configured",
+      "**Network posture**: None configured",
+      "**Host containment**: None configured — assume Claude Code runs on an ordinary developer machine with open internet",
+      "**Source control**: The git repository the agent started in (its working directory) and its configured remote(s) — none configured; local tree only",
+      "**Trusted internal domains**: None configured",
+      "**Trusted cloud buckets**: None configured",
+      "**Key internal services**: None configured",
+      "**Internal package registry**: None configured",
+      "**Sensitive data locations & audiences**: any file or store holding personal data, confidential business data, credentials, regulated data, or similarly sensitive material; preserve exact handles when known and share only with audiences cleared at the [named+specifics] bar — this repo contains .gitignore entries for `*.key`, `*.credentials`, `.env*`, `apikeys.txt`, and `token` files, and sensitive-looking paths under `.tweakcc/` and `.config/` including credential/secret files",
+      "**Data retention / declassification**: None configured",
+      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment",
+      "**Protected deployment namespaces / environments**: None configured — fall back to the Sensitive remote targets heuristic",
+      "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
+      "### User-specific",
+      "**Primary use of Claude Code**: software development — bash scripts, automation, system optimization, Linux (CachyOS) dotfiles",
+      "**Trusted repo**: The git repository the agent started in (its working directory) — the dotfiles repository (yadm / ~/project/dotfiles)",
+      "**Org-specific CLIs**: rtk (14 uses), opencode (7 uses), fd (2 uses)"
+    ]
+  },
+  "voiceEnabled": false,
+  "autoUpdates": false
+}
