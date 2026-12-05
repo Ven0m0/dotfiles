@@ -1,0 +1,4 @@
+# Passwordless GPU clock lock/reset for Heroic launch hooks (gpu-clocks.sh).
+# Install as a root-owned copy (sudo ignores files not owned by root):
+#   sudo install -o root -g root -m 0440 etc/sudoers.d/nvidia-clocks /etc/sudoers.d/nvidia-clocks
+ven0m0 ALL=(root) NOPASSWD: /usr/bin/nvidia-smi -lgc 1900\,2100, /usr/bin/nvidia-smi -rgc
