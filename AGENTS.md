@@ -341,6 +341,7 @@ Full setup:     setup.sh (one-shot bootstrap)
 |--------|---------|
 | `yadm-sync.sh` | Bidirectional dotfile sync (pull/push/status) |
 | `gh-tools.sh` | GitHub CLI wrapper (asset DL, interactive install) |
+| `claude-setup.sh` | Rebuild Claude Code setup (tools, plugins, MCP servers) after `yadm-sync pull` |
 | `fzf-tools.sh` | Fuzzy finder integration (preview, git, grep, man) |
 | `git-summmary.py` | Recursive git repo statistics |
 | `shopt.sh` | Shell script compiler (concat, preprocess, minify) |
