@@ -1,23 +1,15 @@
 #!/usr/bin/env bash
-# av-tool.sh - Optimized FFmpeg Wrapper
+# av-tool - optimized FFmpeg wrapper
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob globstar
-IFS=$'\n\t'
-export LC_ALL=C LANG=C
 
-# --- Helpers ---
-export R=$'\e[31m' G=$'\e[32m' B=$'\e[34m' Y=$'\e[33m' X=$'\e[0m'
-log() { printf "%b[+]%b %s\n" "$B" "$X" "$*"; }
-die() {
-  printf "%b[!]%b %s\n" "$R" "$X" "$*" >&2
-  exit "${2:-1}"
-}
-warn() { printf "%b[WARN]%b %s\n" "$Y" "$X" "$*" >&2; }
-req() { command -v "$1" > /dev/null || die "Missing dependency: $1"; }
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &> /dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
-export -f log die warn
-
-# --- Commands ---
 cmd_gif() {
   [[ $# -lt 2 ]] && die "Usage: gif <input> <output.gif> [scale_width]"
   local in=$1 out=$2 width=${3:-480}
@@ -81,21 +73,19 @@ _cdopt_worker() {
     -af "aresample=44100:resampler=soxr:precision=28:dither_method=triangular" \
     -c:a pcm_s16le "$out_dir/$base.wav" && echo "STATUS:DONE"
 }
-export -f _cdopt_worker
 
 cmd_cdopt() {
   [[ $# -lt 2 ]] && die "Usage: cd-optimize <input_dir> <output_dir>"
-  local in_dir=$1 out_dir=$2 count=0 lossy=0
+  local in_dir=$1 out_dir=$2 count=0 lossy=0 jobs Y=$'\e[33m' X=$'\e[0m'
   [[ -d $in_dir ]] || die "Input dir not found: $in_dir"
   mkdir -p "$out_dir"
 
   log "Optimizing for Red Book CD (16-bit/44.1kHz)..."
 
-  local jobs=$(nproc 2> /dev/null || echo 4)
+  jobs=$(nproc 2> /dev/null || echo 4)
+  export -f warn _cdopt_worker
 
-  # Use process substitution to avoid subshell issues with counters?
-  # Actually pipe output to while loop in current shell
-
+  # process substitution keeps the counters in the current shell
   while read -r line; do
     case "$line" in
       STATUS:LOSSY) ((lossy++)) || true ;;
@@ -103,6 +93,7 @@ cmd_cdopt() {
         ((count++)) || true
         printf "."
         ;;
+      *) ;;
     esac
   done < <(find "$in_dir" -maxdepth 1 -type f -regextype posix-extended -iregex ".*\.(flac|wav|mp3|m4a|aac|ogg|alac|aiff)$" -print0 | xargs -0 -P "$jobs" -I {} bash -c '_cdopt_worker "$@"' _ "{}" "$out_dir")
 
@@ -138,15 +129,27 @@ EOF
   exit "${1:-1}"
 }
 
-# --- Main ---
-req ffmpeg
-req ffprobe
-[[ $# -eq 0 ]] && usage
-CMD="$1"
-shift
-case "$CMD" in
-  gif | frame | combine | trim | norm | fade | silence) "cmd_$CMD" "$@" ;;
-  cd-optimize | cdopt) cmd_cdopt "$@" ;;
-  -h | --help) usage 0 ;;
-  *) die "Unknown command: $CMD" ;;
-esac
+main() {
+  shopt -s nullglob globstar
+  IFS=$'\n\t'
+  export LC_ALL=C LANG=C
+  has ffmpeg || die "Missing dependency: ffmpeg"
+  has ffprobe || die "Missing dependency: ffprobe"
+  [[ $# -eq 0 ]] && usage
+  local cmd="$1"
+  shift
+  case "$cmd" in
+    gif) cmd_gif "$@" ;;
+    frame) cmd_frame "$@" ;;
+    combine) cmd_combine "$@" ;;
+    trim) cmd_trim "$@" ;;
+    norm) cmd_norm "$@" ;;
+    fade) cmd_fade "$@" ;;
+    silence) cmd_silence "$@" ;;
+    cd-optimize | cdopt) cmd_cdopt "$@" ;;
+    -h | --help) usage 0 ;;
+    *) die "Unknown command: $cmd" ;;
+  esac
+}
+
+main "$@"
