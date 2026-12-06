@@ -32,7 +32,11 @@ msg "" "STRATEGY" \
   "1) Hardlink (Safe) - Replaces exact duplicates with hardlinks.  Saves space, keeps filenames." \
   "2) Delete   (Risk) - Permanently deletes duplicates." \
   "3) Dry Run  (Info) - Scan and report only."
-read -rp "Select option [1-3]: " strat_ans
+while :; do
+  read -rp "Select option [1-3]: " strat_ans
+  [[ $strat_ans =~ ^[1-3]$ ]] && break
+  log "Invalid option: ${strat_ans}"
+done
 MODE="dry"
 FCLONES_CMD=""
 CZ_ACTION=""
@@ -48,7 +52,7 @@ timestamp() { printf '%(%H:%M:%S)T' -1; }
 phase() { log "" "[ $(timestamp) ] $*"; }
 run_fclones() {
   phase "Phase 1: Fclones (Exact Match)"
-  local rpt="${RPT_PREFIX}_fclones. txt"
+  local rpt="${RPT_PREFIX}_fclones.txt"
   fclones group "$TARGET" > "$rpt"
   local cnt
   cnt=$(grep -c '^[0-9a-f]' "$rpt" || :)
