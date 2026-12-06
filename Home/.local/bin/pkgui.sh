@@ -51,10 +51,10 @@ usage() {
   cat << 'EOF'
 USAGE:  pkgui [CMD|FLAG] [ARGS]
 FLAGS:  -s TERM (search) -S TERM (install) -l (list) -R (remove) -u (update) -i (info) -h (help) -v (version)
-CMDS:  
+CMDS:
   PACKAGE:   s/S/l/R/A/O/U/u/F/b/a
-  SYSTEM:   M/C/m/f/k  
-  LISTS:    P/B/T/L/X/I  
+  SYSTEM:   M/C/m/f/k
+  LISTS:    P/B/T/L/X/I
   CONFIG:   i/n/h/v
   ORPHAN:   orphan [-l|-a] (list/auto-remove orphaned packages)
 FZF:  Tab(select) Ctrl-i(install) Ctrl-r(remove) Ctrl-s(info) Ctrl-p(PKGBUILD) Ctrl-/(layout) ?(help)

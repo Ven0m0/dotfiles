@@ -47,10 +47,10 @@ encode_one() {
     -c:v libsvtav1 -preset 3 -crf 26 -g 600 -pix_fmt yuv420p10le \
     -svtav1-params "tune=0:film-grain=6:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=1:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1" \
     -c:a libopus -b:a 128k -ac 2 -rematrix_maxval 1.0 "$dst" || {
-      warn "Failed: $src"
-      rm -f "$dst"
-      return 1
-    }
+    warn "Failed: $src"
+    rm -f "$dst"
+    return 1
+  }
 }
 run_ffzap() {
   local list_file="$1" args

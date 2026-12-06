@@ -35,7 +35,7 @@ init() {
   [[ -z $FZF ]] && die "sk/fzf required"
   return 0
 }
-get() { case "$HTTP" in curl) curl -fsL "$@" ;; wget*) "$HTTP" -qO- "$@" ;; esac; }
+get() { case "$HTTP" in curl) curl -fsL "$@" ;; wget*) "$HTTP" -qO- "$@" ;; esac }
 cache() {
   [[ -f $CHT_CACHE && -n "$(find "$CHT_CACHE" -mtime -7 2> /dev/null)" ]] && return
   mkdir -p "${CHT_CACHE%/*}"

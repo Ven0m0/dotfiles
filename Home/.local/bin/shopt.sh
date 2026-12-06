@@ -16,7 +16,7 @@ Mode:       -c,--compile (concat+preprocess) -C,--concat (concat only)
 Processing: -r,--recursive -f,--format -m,--minify -s,--strip -v,--variants
 Output:     -o,--output -p,--permission -F,--force -d,--debug
 Filter:     -e,--extensions -w,--whitelist -x,--regex
-Examples: 
+Examples:
   shopt script.sh
   shopt -m script.sh
   shopt -c -o build/app -V bash,zsh src/
@@ -90,11 +90,11 @@ collect_files() {
   else
     files=("$target")
   fi
-  ((${#files[@]} == 0 && ! compile && ! concat)) && {
+  ((${#files[@]} == 0 && !compile && !concat)) && {
     log "No scripts found"
     exit 0
   }
-  [[ ${#files[@]} -gt 1 && -n $output && $output != - ]] && ((! compile && ! concat)) && die "Multiple files require -c/--compile"
+  [[ ${#files[@]} -gt 1 && -n $output && $output != - ]] && ((!compile && !concat)) && die "Multiple files require -c/--compile"
   return 0
 }
 
