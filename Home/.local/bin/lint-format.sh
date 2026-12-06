@@ -1,73 +1,60 @@
 #!/usr/bin/env bash
+# lint-format.sh - lint/format and minify a tree of shell, yaml, python, markdown, toml, lua and config files
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob globstar
-IFS=$'\n\t' LC_ALL=C
-declare -A _HAS_CACHE
-has() {
-  if [[ -v "_HAS_CACHE[$1]" ]]; then
-    return "${_HAS_CACHE[$1]}"
-  fi
-  command -v -- "$1" &> /dev/null
-  local res=$?
-  _HAS_CACHE[$1]=$res
-  return $res
-}
-msg() { printf '%s\n' "$@"; }
-log() { printf '%s\n' "$@" >&2; }
-die() {
-  printf '%s\n' "$1" >&2
-  exit "${2:-1}"
-}
+
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &> /dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
 usage() {
-  msg "Usage: lint-all.sh [--path DIR] [--jobs N] [--lint-only|--minify-only] [--dry-run] [--stdin-format N] [--help]"
-  msg "  --path|-p DIR     Target root (default: \$PWD)"
-  msg "  --jobs|-j N       Parallel jobs (default: nproc or 4)"
-  msg "  --lint-only       Run lint/format only"
-  msg "  --minify-only     Run minify/compact only"
-  msg "  --dry-run         Skip mutating format/minify; still lint"
-  msg "  --stdin-format N  Read stdin, replace tabs with N spaces, squeeze blank runs, then exit"
-  msg "  --help            Show this help"
+  cat << 'EOF'
+Usage: lint-all.sh [--path DIR] [--jobs N] [--lint-only|--minify-only] [--dry-run] [--stdin-format N] [--help]
+  --path|-p DIR     Target root (default: $PWD)
+  --jobs|-j N       Parallel jobs (default: nproc or 4)
+  --lint-only       Run lint/format only
+  --minify-only     Run minify/compact only
+  --dry-run         Skip mutating format/minify; still lint
+  --stdin-format N  Read stdin, replace tabs with N spaces, squeeze blank runs, then exit
+  --help            Show this help
+EOF
 }
 
-root=$PWD
-jobs=$(nproc 2> /dev/null || printf 4)
+root="" jobs=4
 do_lint=true
 do_minify=true
 dry_run=false
 stdin_indent=
 
-while (($#)); do
-  case $1 in
-    -p | --path)
-      shift
-      root=${1:-$root}
-      ;;
-    -j | --jobs)
-      shift
-      jobs=${1:-$jobs}
-      ;;
-    --lint-only) do_minify=false ;;
-    --minify-only) do_lint=false ;;
-    --dry-run) dry_run=true ;;
-    --stdin-format)
-      shift
-      stdin_indent=${1:-}
-      ;;
-    --help)
-      usage
-      exit 0
-      ;;
-    *) die "Unknown arg: $1" ;;
-  esac
-  shift || break
-done
-
-# Resolve script dir for relative configs
-s=${BASH_SOURCE[0]}
-[[ $s != /* ]] && s=$PWD/$s
-cd -P -- "${s%/*}"
+parse_args() {
+  while (($#)); do
+    case $1 in
+      -p | --path)
+        shift
+        root=${1:-$root}
+        ;;
+      -j | --jobs)
+        shift
+        jobs=${1:-$jobs}
+        ;;
+      --lint-only) do_minify=false ;;
+      --minify-only) do_lint=false ;;
+      --dry-run) dry_run=true ;;
+      --stdin-format)
+        shift
+        stdin_indent=${1:-}
+        ;;
+      --help)
+        usage
+        exit 0
+        ;;
+      *) die "Unknown arg: $1" ;;
+    esac
+    shift || break
+  done
+}
 
 has_parallel() { has parallel || has xargs; }
 
@@ -98,7 +85,7 @@ check_deps() {
   if ((${#miss[@]})); then
     die "Missing required tools: ${miss[*]}"
   fi
-  ((${#opt[@]})) && log "Optional missing: ${opt[*]}"
+  ((${#opt[@]} == 0)) || log "Optional missing: ${opt[*]}"
 }
 
 format_stdin() {
@@ -119,13 +106,8 @@ format_stdin() {
   done
 }
 
-if [[ -n ${stdin_indent:-} ]]; then
-  format_stdin "$stdin_indent"
-  exit 0
-fi
-
 # discovery
-excludes=(-E .git -E node_modules -E dist -E build -E target -E .cache -E __pycache__ -E .venv -E vendor -E .npm)
+readonly excludes=(-E .git -E node_modules -E dist -E build -E target -E .cache -E __pycache__ -E .venv -E vendor -E .npm)
 find_fd() {
   local -a exts=("$@")
   if has fd; then
@@ -397,9 +379,22 @@ minify_stage() {
 }
 
 main() {
+  shopt -s nullglob globstar
+  IFS=$'\n\t' LC_ALL=C
+  root=$PWD
+  jobs=$(nproc 2> /dev/null || printf 4)
+  parse_args "$@"
+  # Resolve script dir for relative configs
+  local s=${BASH_SOURCE[0]}
+  [[ $s != /* ]] && s=$PWD/$s
+  cd -P -- "${s%/*}"
+  if [[ -n ${stdin_indent:-} ]]; then
+    format_stdin "$stdin_indent"
+    exit 0
+  fi
   check_deps
   $do_lint && lint_stage
   $do_minify && ! $dry_run && minify_stage
-  ((lint_errors > 0)) && die "lint errors: $lint_errors"
+  ((lint_errors == 0)) || die "lint errors: $lint_errors"
 }
 main "$@"
