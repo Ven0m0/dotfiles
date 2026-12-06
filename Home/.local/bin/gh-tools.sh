@@ -1,22 +1,29 @@
 #!/usr/bin/env bash
+# gh-tools - GitHub utilities: release assets, repo maintenance, PR combining
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob
-IFS=$'\n\t'
 
-# --- Helpers ---
-die() {
-  printf '\e[31mERROR: %s\e[0m\n' "$*" >&2
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &>/dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2; exit "${2:-1}"; }
+# --- end std helpers ---
+
+usage() {
+  cat << EOF
+gh-tools - GitHub Utilities
+Usage: ${0##*/} [COMMAND] [ARGS]
+
+Commands:
+  asset OWNER/REPO PATTERN [-r TAG] [-o FILE]   Download asset
+  install OWNER/REPO [-t TAG] [-p PATH]         Interactive install
+  maint [clean|update|both] [-d] [-y]           Repo maintenance
+  combine-prs PR_ID [PR_ID...]                  Combine Dependabot PRs
+  submod-rm PATH [PATH...]                      Force remove submodules
+EOF
   exit 1
 }
-has() { command -v "$1" > /dev/null; }
-need() { has "$1" || die "Missing dependency: $1"; }
-log() { printf '\e[34m:: %s\e[0m\n' "$*"; }
-# --- Dependencies ---
-need gh
-need git
-JQ="jq"
-has jaq && JQ="jaq"
-# --- Subcommands ---
+
 cmd_asset() {
   local repo="${1:-}" pattern="${2:-}" tag="" out=""
   [[ -z $repo || -z $pattern ]] && die "Usage: $0 asset OWNER/REPO PATTERN [-r TAG] [-o FILE]"
@@ -30,11 +37,14 @@ cmd_asset() {
   [[ -n $out ]] && args+=("--output" "$out")
   gh "${args[@]}" || die "Download failed"
 }
+
 cmd_install() {
   local repo="${1:-}" tag="" path="$HOME/.local/bin"
   [[ -z $repo ]] && die "Usage: $0 install OWNER/REPO [-t TAG] [-p PATH]"
   shift 1
-  while getopts "t:p:" opt; do case $opt in t) tag="$OPTARG" ;; p) path="$OPTARG" ;; esac; done
+  while getopts "t:p:" opt; do
+    case $opt in t) tag="$OPTARG" ;; p) path="$OPTARG" ;; *) die "Invalid flag" ;; esac
+  done
   log "Fetching assets for $repo ${tag:+($tag)}..."
   local assets
   mapfile -t assets < <(gh release view "${tag:-}" --repo "$repo" --json assets -q ".assets[].name")
@@ -57,13 +67,16 @@ cmd_install() {
   esac
   log "Installed $selected"
 }
+
 cmd_maint() {
   local mode="both" dry=0 yes=0
   [[ ${1:-} =~ ^(clean|update|both)$ ]] && {
     mode=$1
     shift
   }
-  while getopts "dyv" opt; do case $opt in d) dry=1 ;; y) yes=1 ;; esac; done
+  while getopts "dyv" opt; do
+    case $opt in d) dry=1 ;; y) yes=1 ;; v) ;; *) die "Invalid flag" ;; esac
+  done
   if [[ $mode =~ update|both ]]; then
     log "Updating remotes..."
     ((dry)) || {
@@ -89,12 +102,14 @@ cmd_maint() {
     git branch -d "${branches[@]}"
   fi
 }
+
 cmd_combine() {
   (($# < 1)) && die "Usage: $0 combine-prs PR_NUMBER..."
-  need awk
+  has awk || die "Missing dependency: awk"
   log "Preparing branch..."
   git fetch origin
-  local base branch="dependabot-$(date +%Y%m%d)"
+  local base branch
+  branch="dependabot-$(date +%Y%m%d)"
   base=$(git symbolic-ref refs/remotes/origin/HEAD 2> /dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
   git checkout -B "$branch" "origin/$base"
   for pr in "$@"; do
@@ -110,6 +125,7 @@ cmd_combine() {
   log "Success! Created branch: $branch"
   echo "To push: git push origin $branch --set-upstream"
 }
+
 cmd_submod_rm() {
   (($# < 1)) && die "Usage: $0 submod-rm PATH..."
   for path in "$@"; do
@@ -125,28 +141,24 @@ cmd_submod_rm() {
     log "Cleaned $path"
   done
 }
-usage() {
-  cat << EOF
-gh-tools - GitHub Utilities
-Usage: ${0##*/} [COMMAND] [ARGS]
 
-Commands:
-  asset OWNER/REPO PATTERN [-r TAG] [-o FILE]   Download asset
-  install OWNER/REPO [-t TAG] [-p PATH]         Interactive install
-  maint [clean|update|both] [-d] [-y]           Repo maintenance
-  combine-prs PR_ID [PR_ID...]                  Combine Dependabot PRs
-  submod-rm PATH [PATH...]                      Force remove submodules
-EOF
-  exit 1
+main() {
+  shopt -s nullglob
+  IFS=$'\n\t'
+  has gh || die "Missing dependency: gh"
+  has git || die "Missing dependency: git"
+  [[ $# -eq 0 ]] && usage
+  local cmd="$1"
+  shift
+  case "$cmd" in
+    -h | --help) usage ;;
+    asset) cmd_asset "$@" ;;
+    install) cmd_install "$@" ;;
+    maint) cmd_maint "$@" ;;
+    combine-prs) cmd_combine "$@" ;;
+    submod-rm) cmd_submod_rm "$@" ;;
+    *) die "Unknown command: $cmd" ;;
+  esac
 }
-# --- Main ---
-[[ $# -eq 0 ]] && usage
-CMD="$1"
-shift
-case "$CMD" in
-  asset | install | maint) "cmd_$CMD" "$@" ;;
-  combine-prs) cmd_combine "$@" ;;
-  submod-rm) cmd_submod_rm "$@" ;;
-  -h | --help) usage ;;
-  *) die "Unknown command: $CMD" ;;
-esac
+
+main "$@"
