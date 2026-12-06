@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
+# fix-plasma-panels.sh - Fix KDE Plasma panels/menus not loading after boot (run when the taskbar is missing)
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
 
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
 has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '\e[31mERROR: %s\e[0m\n' "$*" >&2; exit 1
-}
-log() { printf '\e[34mINFO: %s\e[0m\n' "$*"; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
 main() {
   [[ $# -eq 0 ]] || die "Usage: fix-plasma-panels.sh"
