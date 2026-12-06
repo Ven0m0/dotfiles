@@ -142,7 +142,6 @@ cmd_git() {
   _git() { "$GIT" "$@"; }
   _check_repo() { _git rev-parse --git-dir &> /dev/null || die "Not a git repository"; }
   _pager() { has delta && printf 'delta --paging=never' || has bat && printf 'bat --style=plain --color=always --paging=never' || printf 'less -R'; }
-  _extract_hash() { grep -Eo '[a-f0-9]{7,40}' | head -1; }
   _fzf_git() {
     local -a opts=(--ansi --cycle --reverse --bind='?:toggle-preview' --bind='alt-w:toggle-preview-wrap')
     [[ ${FZF} == sk ]] && opts+=(--no-hscroll) || opts+=(--no-scrollbar)
@@ -164,12 +163,18 @@ cmd_git() {
   }
   git_status() {
     _check_repo
-    local pager=$(_pager)
-    _git status --short --untracked-files=all | _fzf_git -m --header='Tab:select Enter:add' --preview="git diff --color=always {2}|${pager}"
+    local pager=$(_pager) sel
+    sel=$(_git status --short --untracked-files=all | _fzf_git -m --header='Tab:select Enter:add' --preview="git diff --color=always {2}|${pager}") || return 0
+    [[ -z ${sel} ]] && return 0
+    local -a arr
+    mapfile -t arr <<< "$sel"
+    arr=("${arr[@]#???}")
+    arr=("${arr[@]##* -> }")
+    _git add -- "${arr[@]//\"/}"
   }
   git_branch() {
     _check_repo
-    local branch=$(_git branch --all --color=always --sort=-committerdate "$@" | grep -v HEAD | _fzf_git --header='Enter:checkout' --preview='git log --oneline --graph --color=always {1}' | sed 's/^[* ]*//' | awk '{print $1}')
+    local branch=$(_git branch --all --color=always --sort=-committerdate "$@" | grep -v HEAD | _fzf_git --header='Enter:checkout' --preview='git log --oneline --graph --color=always {1}' | sed -E 's/\x1b\[[0-9;]*m//g; s/^[* ]*//' | awk '{print $1}')
     [[ -z ${branch} ]] && return 0
     _git checkout "${branch#remotes/origin/}"
   }
