@@ -123,7 +123,7 @@ resolve_paths() {
   done
   [[ $use_staged -eq 1 ]] && mapfile -t -O "${#_out[@]}" _out < <(git diff --name-only --cached --diff-filter=ACMR)
   [[ $use_git -eq 1 ]] && mapfile -t -O "${#_out[@]}" _out < <(git diff --name-only --diff-filter=ACMR HEAD)
-  mapfile -t _out < <(printf '%s\n' "${_out[@]}" | sort -u)
+  if [[ ${#_out[@]} -gt 0 ]]; then mapfile -t _out < <(printf '%s\n' "${_out[@]}" | sort -u); fi
 }
 
 cmd_whitespace() {
@@ -200,7 +200,7 @@ cmd_filenames() {
     clean=${clean//[\`\$\!\*\?\<\>\|\"\'\:\;]/}
     clean=${clean//\&/and}
     clean=${clean//@/at}
-    [[ $spaces -eq 0 ]] && clean=${clean//[[:space: ]]/_}
+    [[ $spaces -eq 0 ]] && clean=${clean//[[:space:]]/_}
     clean=$(sed -E 's/[^A-Za-z0-9._-]+/_/g; s/^[._-]+//; s/[._-]+$//; s/_+/_/g' <<< "$clean")
     [[ $lowercase -eq 1 ]] && clean=${clean,,}
     [[ -z $clean ]] && clean="file_${RANDOM}"
