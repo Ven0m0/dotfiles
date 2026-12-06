@@ -121,21 +121,29 @@ deploy_configs() {
   if [[ "$HAS_STOW" == true ]]; then
     if [[ "${unlink}" == true ]]; then
       info "Unstowing ${pkgs_str}"
-      (cd "$repo_dir" && stow -t / -d . -D "${valid_pkgs[@]}") || warn "Failed to unstow ${pkgs_str}"
+      (cd "$repo_dir" && stow -t / -d . -D "${valid_pkgs[@]}") || {
+        warn "Failed to unstow ${pkgs_str}"; return 1
+      }
     else
       info "Stowing ${pkgs_str} → / (stow)"
-      (cd "$repo_dir" && stow -t / -d . "${valid_pkgs[@]}") || warn "Failed to stow ${pkgs_str}"
+      (cd "$repo_dir" && stow -t / -d . "${valid_pkgs[@]}") || {
+        warn "Failed to stow ${pkgs_str}"; return 1
+      }
     fi
   else
     local hooks_file="${repo_dir}/hooks.toml"
     if [[ "${unlink}" == true ]]; then
       info "Unlinking ${pkgs_str}"
-      tuckr unlink -d "$repo_dir" -t / "${valid_pkgs[@]}" || warn "Failed to unlink ${pkgs_str}"
+      tuckr unlink -d "$repo_dir" -t / "${valid_pkgs[@]}" || {
+        warn "Failed to unlink ${pkgs_str}"; return 1
+      }
     else
       info "Linking ${pkgs_str} → / (tuckr)"
       local cmd=(tuckr link -d "$repo_dir" -t / "${valid_pkgs[@]}")
       [[ -f "${hooks_file}" ]] && cmd+=(-H "${hooks_file}")
-      "${cmd[@]}" || warn "Failed to link ${pkgs_str}"
+      "${cmd[@]}" || {
+        warn "Failed to link ${pkgs_str}"; return 1
+      }
     fi
   fi
 }
