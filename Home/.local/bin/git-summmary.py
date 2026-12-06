@@ -92,13 +92,13 @@ def find_repos(path: Path) -> list[Path]:
     """Recursively find all git repositories."""
     repos: list[Path] = []
     try:
-        cmd = ["find", "-L", str(path), "-name", ".git", "-type", "d", "-prune"]
+        # .git may be a file (worktrees, submodules), so no -type d
+        cmd = ["find", "-L", str(path), "-name", ".git", "-prune"]
         proc = sp.run(cmd, capture_output=True, text=True, check=True)
         for line in proc.stdout.splitlines():
             repo = Path(line).parent
-            if repo != path:
-                repos.append(repo)
-                print(f"Git repository found {repo}", file=sys.stderr)
+            repos.append(repo)
+            print(f"Git repository found {repo}", file=sys.stderr)
         return repos
     except (sp.CalledProcessError, FileNotFoundError, OSError):
         # Fallback to os.walk if find is not available or errors out
@@ -106,12 +106,13 @@ def find_repos(path: Path) -> list[Path]:
 
     try:
         for dirpath, dirnames, filenames in os.walk(path, followlinks=True):
-            if ".git" in dirnames:
-                dirnames.remove(".git")
+            if ".git" in dirnames or ".git" in filenames:
+                if ".git" in dirnames:
+                    dirnames.remove(".git")
                 repo = Path(dirpath)
+                repos.append(repo)
+                print(f"Git repository found {repo}", file=sys.stderr)
                 if repo != path:
-                    repos.append(repo)
-                    print(f"Git repository found {repo}", file=sys.stderr)
                     dirnames[:] = []
     except PermissionError:
         pass
@@ -160,7 +161,7 @@ def aggregate_stats(repos: list[Path], base: Path) -> None:
         print(f"  {count:{max_cnt_len}}  {author:{max_name_len}}  {pct:.2f}")
 
 
-if __name__ == "__main__":
+def main() -> None:
     if len(sys.argv) != 2:
         sys.exit("Usage: git-summary <directory>")
     base_path = Path(sys.argv[1]).resolve()
@@ -168,3 +169,7 @@ if __name__ == "__main__":
         sys.exit(f"Error: {base_path} is not a directory")
     repos = find_repos(base_path)
     aggregate_stats(repos, base_path)
+
+
+if __name__ == "__main__":
+    main()

@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Final, Iterable, Iterator
 
 
-
 # ─── Constants ───
 VIDEO_EXTS: Final = frozenset(
     {".mp4", ".mkv", ".m4v", ".avi", ".mov", ".ts", ".flv", ".wmv", ".webm"}
@@ -27,6 +26,15 @@ C_GREEN: Final = "\033[32m"
 C_YELLOW: Final = "\033[33m"
 C_CYAN: Final = "\033[36m"
 C_RESET: Final = "\033[0m"
+_OPUS_AUDIO: Final = (
+    ("-c:a", "libopus"),
+    ("-b:a", "{audio_bitrate}"),
+    ("-ac", "{audio_channels}"),
+    ("-rematrix_maxval", "1.0"),
+    ("-vbr", "on"),
+    ("-map_metadata", "0"),
+    ("-sn", None),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,13 +60,7 @@ PRESETS: Final = {
                 "-svtav1-params",
                 "tune=0:film-grain={grain}:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=-2:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1{fast_decode}",
             ),
-            ("-c:a", "libopus"),
-            ("-b:a", "{audio_bitrate}"),
-            ("-ac", "{audio_channels}"),
-            ("-rematrix_maxval", "1.0"),
-            ("-vbr", "on"),
-            ("-map_metadata", "0"),
-            ("-sn", None),
+            *_OPUS_AUDIO,
         ),
         ext="mkv",
     ),
@@ -73,13 +75,7 @@ PRESETS: Final = {
             ("-row-mt", "1"),
             ("-g", "{keyint}"),
             ("-pix_fmt", "{pix_fmt}"),
-            ("-c:a", "libopus"),
-            ("-b:a", "{audio_bitrate}"),
-            ("-ac", "{audio_channels}"),
-            ("-rematrix_maxval", "1.0"),
-            ("-vbr", "on"),
-            ("-map_metadata", "0"),
-            ("-sn", None),
+            *_OPUS_AUDIO,
         ),
         ext="webm",
     ),
@@ -92,13 +88,7 @@ PRESETS: Final = {
             ("-preset", "{preset_name}"),
             ("-x265-params", "log-level=error"),
             ("-pix_fmt", "{pix_fmt}"),
-            ("-c:a", "libopus"),
-            ("-b:a", "{audio_bitrate}"),
-            ("-ac", "{audio_channels}"),
-            ("-rematrix_maxval", "1.0"),
-            ("-vbr", "on"),
-            ("-map_metadata", "0"),
-            ("-sn", None),
+            *_OPUS_AUDIO,
         ),
         ext="mkv",
     ),
@@ -166,6 +156,14 @@ class Stats:
     output_bytes: int = 0
     failures: list[str] = field(default_factory=list)
 
+    def add(self, other: "Stats") -> None:
+        self.processed += other.processed
+        self.skipped += other.skipped
+        self.failed += other.failed
+        self.input_bytes += other.input_bytes
+        self.output_bytes += other.output_bytes
+        self.failures.extend(other.failures)
+
 
 class Log:
     def __init__(self, quiet: bool = False, silent: bool = False) -> None:
@@ -194,11 +192,8 @@ class Log:
     def prog(self, cur: int, tot: int, fname: str) -> None:
         if not self.quiet:
             pct = (cur / tot) * 100 if tot else 0
-            bar = (
-                "█" * int(20 * cur / tot) + "░" * (20 - int(20 * cur / tot))
-                if tot
-                else "░" * 20
-            )
+            filled = int(20 * cur / tot) if tot else 0
+            bar = "█" * filled + "░" * (20 - filled)
             tot_str = str(tot) if tot else "?"
             print(
                 f"\r[{bar}] {pct:5.1f}% ({cur}/{tot_str}) {fname[:40]:<40}",
@@ -268,16 +263,13 @@ def build_filters(cfg: Config, is_video: bool) -> list[str]:
         if cfg.deinterlace in m:
             filters.append(m[cfg.deinterlace])
     if cfg.default_denoise or (cfg.denoise and cfg.denoise != "off"):
-        if cfg.denoise == "nlmeans":
+        if cfg.denoise in ("nlmeans", "hqdn3d"):
             h = {"ultralight": 2, "light": 4, "medium": 6, "strong": 8}.get(
                 cfg.denoise_strength, 4
             )
-            filters.append(f"nlmeans=h={h}")
-        elif cfg.denoise == "hqdn3d":
-            h = {"ultralight": 2, "light": 4, "medium": 6, "strong": 8}.get(
-                cfg.denoise_strength, 4
+            filters.append(
+                f"nlmeans=h={h}" if cfg.denoise == "nlmeans" else f"hqdn3d={h}"
             )
-            filters.append(f"hqdn3d={h}")
         else:
             filters.append("hqdn3d=1.5:1.5:6:6")
     if cfg.deblock and cfg.deblock != "off":
@@ -331,34 +323,14 @@ def run_ffmpeg(
     if use_ffzap and has("ffzap"):
         cmd = ["ffzap", "-i", str(inp), "-o", str(out)] + params
     else:
-        cmd = (
-            [
-                "ffmpeg",
-                "-y",
-                "-hide_banner",
-                "-nostdin",
-                "-v",
-                "fatal",
-                "-loglevel",
-                "error",
-                "-stats" if not quiet else "-nostats",
-                "-i",
-                str(inp),
-            ]
-            + params
-            + [str(out)]
-        )
+        cmd = [
+            "ffmpeg", "-y", "-hide_banner", "-nostdin", "-v", "fatal",
+            "-loglevel", "error", "-stats" if not quiet else "-nostats",
+            "-i", str(inp), *params, str(out),
+        ]  # fmt: skip
+    sink = subprocess.DEVNULL if quiet else None
     try:
-        if quiet:
-            subprocess.run(
-                cmd,
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                shell=False,
-            )
-        else:
-            subprocess.run(cmd, check=True, shell=False)
+        subprocess.run(cmd, check=True, stdout=sink, stderr=sink, shell=False)
         return True
     except subprocess.CalledProcessError:
         return False
@@ -467,21 +439,14 @@ def process_item(
         return stats, f"Failed: {inp.name}"
 
 
-def run_batch(
-    files: Iterable[Path],
+def log_batch_header(
+    total: int,
     preset: Preset,
     cfg: Config,
     log: Log,
     out_dir: Path | None,
     src_root: Path | None,
-    jobs: int,
-) -> Stats:
-    stats = Stats()
-    try:
-        total = len(files)  # type: ignore
-    except (TypeError, AttributeError):
-        total = 0
-
+) -> None:
     if total:
         log.info(f"Processing {total} files")
     else:
@@ -492,25 +457,18 @@ def run_batch(
     )
     if preset.is_video:
         log.info(f"Audio: {cfg.audio_bitrate}, {cfg.audio_channels}ch")
-        filters: list[str] = []
-        if cfg.max_dim:
-            filters.append(f"max-dim={cfg.max_dim[0]}x{cfg.max_dim[1]}")
-        if cfg.default_denoise:
-            filters.append("denoise=hqdn3d:1.5:1.5:6:6")
-        if cfg.deinterlace:
-            filters.append(f"deinterlace={cfg.deinterlace}")
-        if cfg.denoise:
-            filters.append(f"denoise={cfg.denoise}:{cfg.denoise_strength}")
-        if cfg.deblock:
-            filters.append(f"deblock={cfg.deblock}")
-        if cfg.default_deband:
-            filters.append("deband")
-        if cfg.rotate:
-            filters.append(f"rotate={cfg.rotate}")
-        if cfg.crop:
-            filters.append(f"crop={cfg.crop}")
-        if cfg.scale:
-            filters.append(f"scale={cfg.scale}")
+        candidates = [
+            cfg.max_dim and f"max-dim={cfg.max_dim[0]}x{cfg.max_dim[1]}",
+            cfg.default_denoise and "denoise=hqdn3d:1.5:1.5:6:6",
+            cfg.deinterlace and f"deinterlace={cfg.deinterlace}",
+            cfg.denoise and f"denoise={cfg.denoise}:{cfg.denoise_strength}",
+            cfg.deblock and f"deblock={cfg.deblock}",
+            cfg.default_deband and "deband",
+            cfg.rotate and f"rotate={cfg.rotate}",
+            cfg.crop and f"crop={cfg.crop}",
+            cfg.scale and f"scale={cfg.scale}",
+        ]
+        filters = [f for f in candidates if f]
         if filters:
             log.info(f"Filters: {', '.join(filters)}")
     if src_root and out_dir:
@@ -518,94 +476,98 @@ def run_batch(
         log.info(f"Output: {out_dir}")
     print()
 
-    if jobs > 1:
-        log.info(f"Parallel execution with {jobs} jobs")
-        quiet_log = Log(quiet=True, silent=log.silent)
-        try:
-            with ThreadPoolExecutor(max_workers=jobs) as executor:
-                futures = {}
-                iterator = iter(files)
-                # Initial submission
-                for _ in range(jobs * 2):
-                    try:
-                        f = next(iterator)
-                        futures[
-                            executor.submit(
-                                process_item,
-                                f,
-                                preset,
-                                cfg,
-                                out_dir,
-                                src_root,
-                                quiet_log,
-                            )
-                        ] = f
-                    except StopIteration:
-                        break
-                i = 1
-                while futures:
-                    done, _ = wait(futures, return_when=FIRST_COMPLETED)
-                    for future in done:
-                        f = futures.pop(future)
-                        try:
-                            s, msg = future.result()
-                            stats.processed += s.processed
-                            stats.skipped += s.skipped
-                            stats.failed += s.failed
-                            stats.input_bytes += s.input_bytes
-                            stats.output_bytes += s.output_bytes
-                            stats.failures.extend(s.failures)
-                            tot_str = f"/{total}" if total else ""
-                            log.info(f"[{i}{tot_str}] {msg}")
-                        except Exception as e:
-                            stats.failed += 1
-                            stats.failures.append(str(f))
-                            log.err(f"Error processing {f.name}: {e}")
-                        i += 1
-                        try:
-                            next_f = next(iterator)
-                            futures[
-                                executor.submit(
-                                    process_item,
-                                    next_f,
-                                    preset,
-                                    cfg,
-                                    out_dir,
-                                    src_root,
-                                    quiet_log,
-                                )
-                            ] = next_f
-                        except StopIteration:
-                            pass
-        except KeyboardInterrupt:
-            log.err("Interrupted")
-            sys.exit(130)
-        return stats
 
+def run_parallel(
+    files: Iterable[Path],
+    total: int,
+    preset: Preset,
+    cfg: Config,
+    log: Log,
+    out_dir: Path | None,
+    src_root: Path | None,
+    jobs: int,
+) -> Stats:
+    stats = Stats()
+    log.info(f"Parallel execution with {jobs} jobs")
+    quiet_log = Log(quiet=True, silent=log.silent)
+    tot_str = f"/{total}" if total else ""
+    iterator = iter(files)
+    try:
+        with ThreadPoolExecutor(max_workers=jobs) as executor:
+            futures: dict = {}
+
+            def submit_next() -> None:
+                f = next(iterator, None)
+                if f is not None:
+                    args = (f, preset, cfg, out_dir, src_root, quiet_log)
+                    futures[executor.submit(process_item, *args)] = f
+
+            # Keep at most jobs*2 items queued so huge trees are not materialized
+            for _ in range(jobs * 2):
+                submit_next()
+            i = 1
+            while futures:
+                done, _ = wait(futures, return_when=FIRST_COMPLETED)
+                for future in done:
+                    f = futures.pop(future)
+                    try:
+                        s, msg = future.result()
+                        stats.add(s)
+                        log.info(f"[{i}{tot_str}] {msg}")
+                    except Exception as e:
+                        stats.failed += 1
+                        stats.failures.append(str(f))
+                        log.err(f"Error processing {f.name}: {e}")
+                    i += 1
+                    submit_next()
+    except KeyboardInterrupt:
+        log.err("Interrupted")
+        sys.exit(130)
+    return stats
+
+
+def run_serial(
+    files: Iterable[Path],
+    total: int,
+    preset: Preset,
+    cfg: Config,
+    log: Log,
+    out_dir: Path | None,
+    src_root: Path | None,
+) -> Stats:
+    stats = Stats()
     for i, inp in enumerate(files, 1):
         log.prog(i, total, inp.name)
         print()
-        out = gen_out_path(inp, preset, cfg, out_dir, src_root)
-        if cfg.skip_existing and out.exists():
-            log.warn(f"  Skipping (exists): {out.name}")
-            stats.skipped += 1
+        s, msg = process_item(inp, preset, cfg, out_dir, src_root, log)
+        stats.add(s)
+        if s.skipped:
+            log.warn(f"  {msg}")
             continue
-        if inp == out:
-            log.warn(f"  Skipping (same): {inp.name}")
-            stats.skipped += 1
-            continue
-        ok, in_sz, out_sz = process(inp, out, preset, cfg, log)
-        if ok:
-            stats.processed += 1
-            stats.input_bytes += in_sz
-            stats.output_bytes += out_sz
-        else:
-            stats.failed += 1
-            stats.failures.append(str(inp))
-            log.err(f"  Failed: {inp.name}")
+        if s.failed:
+            log.err(f"  {msg}")
         print()
     log.prog_done()
     return stats
+
+
+def run_batch(
+    files: Iterable[Path],
+    preset: Preset,
+    cfg: Config,
+    log: Log,
+    out_dir: Path | None,
+    src_root: Path | None,
+    jobs: int,
+) -> Stats:
+    try:
+        total = len(files)  # type: ignore
+    except (TypeError, AttributeError):
+        total = 0
+    log_batch_header(total, preset, cfg, log, out_dir, src_root)
+    if jobs > 1:
+        return run_parallel(files, total, preset, cfg, log, out_dir, src_root, jobs)
+    return run_serial(files, total, preset, cfg, log, out_dir, src_root)
 
 
 def print_summary(stats: Stats, log: Log) -> None:
@@ -739,23 +701,8 @@ def parse_args() -> tuple[argparse.Namespace, list[str]]:
     return p.parse_known_args()
 
 
-def main() -> int:
-    args, extra = parse_args()
-    log = Log(args.quiet, args.silent)
-    if args.input_dir and args.files:
-        log.err("Cannot use both --input-dir and file arguments")
-        return 1
-    if not args.input_dir and not args.files:
-        log.err("Provide files or use --input-dir")
-        return 1
-    if args.input_dir and not args.output_dir:
-        log.err("--output-dir required with --input-dir")
-        return 1
-    if not has("ffmpeg"):
-        log.err("Missing: ffmpeg")
-        return 1
-    preset = PRESETS[args.format]
-    cfg = Config(
+def config_from_args(args: argparse.Namespace, extra: list[str]) -> Config:
+    return Config(
         crf=args.crf,
         preset=args.preset,
         preset_name=args.preset_name,
@@ -780,6 +727,37 @@ def main() -> int:
         skip_existing=args.skip_existing,
         in_place=args.in_place,
     )
+
+
+def iter_file_args(args: argparse.Namespace, exts: frozenset[str]) -> Iterator[Path]:
+    import glob
+
+    for pat in args.files:
+        for p in glob.iglob(str(Path(pat).expanduser()), recursive=True):
+            path = Path(p)
+            if path.is_file() and path.suffix.lower() in exts:
+                if args.format == "opus" and path.suffix.lower() in PASSTHROUGH_EXTS:
+                    continue
+                yield path
+
+
+def main() -> int:
+    args, extra = parse_args()
+    log = Log(args.quiet, args.silent)
+    if args.input_dir and args.files:
+        log.err("Cannot use both --input-dir and file arguments")
+        return 1
+    if not args.input_dir and not args.files:
+        log.err("Provide files or use --input-dir")
+        return 1
+    if args.input_dir and not args.output_dir:
+        log.err("--output-dir required with --input-dir")
+        return 1
+    if not has("ffmpeg"):
+        log.err("Missing: ffmpeg")
+        return 1
+    preset = PRESETS[args.format]
+    cfg = config_from_args(args, extra)
     if preset.is_video:
         exts = VIDEO_EXTS
     else:
@@ -800,22 +778,7 @@ def main() -> int:
         out_dir = args.output_dir.resolve()
     else:
         src_root = None
-
-        def get_files():
-            import glob
-
-            for pat in args.files:
-                for p in glob.iglob(str(Path(pat).expanduser()), recursive=True):
-                    path = Path(p)
-                    if path.is_file() and path.suffix.lower() in exts:
-                        if (
-                            args.format == "opus"
-                            and path.suffix.lower() in PASSTHROUGH_EXTS
-                        ):
-                            continue
-                        yield path
-
-        files = get_files()
+        files = iter_file_args(args, exts)
         out_dir = args.output_dir.resolve() if args.output_dir else None
 
     files_iter = iter(files)

@@ -47,7 +47,7 @@ def minify_font(input_path: str) -> int:
     font.simplify()
 
     # 4. Prepare Output Filename
-    output_path = input_file.parent / f"{input_file.stem}_minified.ttf"
+    output_path = input_file.parent / f"{input_file.stem}_minified{input_file.suffix}"
 
     # 5. Generate the Font with Minification Flags
     # 'short-post': Drops internal glyph names (e.g., "afii10017" becomes an index).
@@ -65,7 +65,7 @@ def minify_font(input_path: str) -> int:
         font.close()
 
 
-if __name__ == "__main__":
+def main() -> None:
     if len(sys.argv) < 2:
         print("Usage: minify_font.py <input_font.ttf>", file=sys.stderr)
         print(
@@ -73,5 +73,8 @@ if __name__ == "__main__":
         )
         sys.exit(1)
 
-    exit_code = minify_font(sys.argv[1])
-    sys.exit(exit_code)
+    sys.exit(minify_font(sys.argv[1]))
+
+
+if __name__ == "__main__":
+    main()
