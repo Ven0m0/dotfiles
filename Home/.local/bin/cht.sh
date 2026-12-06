@@ -61,7 +61,7 @@ EXAMPLES:
 EOF
 }
 search=0 insens="" bound="" recur=""
-while getopts "sibruha" o; do
+while getopts "sibruh" o; do
   case "$o" in
     s) search=1 ;;
     i)
