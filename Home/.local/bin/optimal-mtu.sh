@@ -10,14 +10,14 @@ die() {
 command -v ping > /dev/null && command -v ip > /dev/null || die "Missing 'ping' or 'ip'"
 select_iface() {
   local -a list
-  mapfile -t list < <(ip -br link | awk '$1!~/(lo|veth|docker|br-)/{print $1}')
+  mapfile -t list < <(ip -br link | awk '$1!~/^(lo|veth|docker|br-)/{print $1}')
   ((${#list[@]})) || die "No interfaces found"
   ((${#list[@]} == 1)) && {
     echo "${list[0]}"
     return
   }
-  echo "Select interface:"
-  for i in "${!list[@]}"; do echo "$((i + 1))) ${list[$i]}"; done
+  echo "Select interface:" >&2
+  for i in "${!list[@]}"; do echo "$((i + 1))) ${list[$i]}" >&2; done
   read -rp "#? " n
   [[ $n =~ ^[0-9]+$ && $n -le ${#list[@]} ]] || die "Invalid"
   echo "${list[$((n - 1))]}"
@@ -58,8 +58,11 @@ find_mtu() {
   # Temp raise interface MTU to allow large packets out
   local old_mtu
   old_mtu=$(ip -o link show "$iface" | awk '{print $5}')
+  # Restore the original MTU on any exit (error, Ctrl-C) while probing
+  trap "sudo ip link set dev '$iface' mtu '$old_mtu'" EXIT
+  trap 'exit 130' INT TERM
   sudo ip link set dev "$iface" mtu $max || die "Failed to set temp MTU"
-  echo "Probing $srv on $iface..."
+  echo "Probing $srv on $iface..." >&2
   while ((min <= max)); do
     mid=$(((min + max) / 2))
     if ping -M do -s $((mid - overhead)) -c1 -W1 "$srv" > /dev/null 2>&1; then
@@ -70,7 +73,8 @@ find_mtu() {
     fi
   done
   sudo ip link set dev "$iface" mtu "$old_mtu" # Restore original
-  echo $((opt - 4))                            # Safety margin
+  trap - EXIT INT TERM
+  echo $((opt - 4)) # Safety margin
 }
 main() {
   local srv=${1:-8.8.8.8} iface mtu choice

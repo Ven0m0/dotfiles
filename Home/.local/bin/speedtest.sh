@@ -37,7 +37,7 @@ EOF
 # --- Core Logic ---
 measure_latency() {
   local url="$1" out
-  out=$(curl -s -o /dev/null -w '%{time_connect}' --max-time 3 "$url") || echo "999"
+  out=$(curl -s -o /dev/null -w '%{time_connect}' --max-time 3 "$url") || return 0
   echo "$out $url"
 }
 find_best_server() {
