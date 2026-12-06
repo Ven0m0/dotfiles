@@ -1,17 +1,30 @@
 #!/usr/bin/env bash
 # systool.sh - System Maintenance Utilities
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob
-IFS=$'\n\t'
-# --- Helpers ---
-die() {
-  printf '\e[31mERROR: %s\e[0m\n' "$*" >&2
-  exit 1
+
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &> /dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
+
+usage() {
+  cat << EOF
+systool - System Maintenance
+Usage: ${0##*/} [COMMAND] [ARGS]
+
+Commands:
+  ln2 LINK > TARGET | TARGET < LINK   Smart symlink creation
+  swap [SIZE] [PATH]                  Create/enable swap (default: 4G /swapfile)
+  symclean [DIR]                      Delete broken symlinks recursively
+  usb [DEV] [MOUNT]                   Mount USB device (interactive if no DEV)
+  sysz [DIR]                          Show top disk usage in directory
+  prsync SRC DST [JOBS]               Parallel rsync with load balancing
+EOF
 }
-warn() { printf '\e[33mWARN: %s\e[0m\n' "$*" >&2; }
-log() { printf '\e[34mINFO: %s\e[0m\n' "$*"; }
-has() { command -v "$1" > /dev/null; }
-need() { has "$1" || die "Missing dependency: $1"; }
+
 # --- Commands ---
 cmd_ln2() {
   # Usage: systool ln2 LINK > TARGET  OR  systool ln2 TARGET < LINK
@@ -28,6 +41,7 @@ cmd_ln2() {
   ln -sffn "$target" "$link"
   log "Linked: $link -> $target"
 }
+
 cmd_swap() {
   local size="${1:-4G}" path="${2:-/swapfile}"
   [[ -f $path ]] && die "Swap file $path already exists"
@@ -46,11 +60,13 @@ cmd_swap() {
   fi
   log "Success: $(free -h | awk '/Swap/{print $2}') swap active"
 }
+
 cmd_symclean() {
   local dir="${1:-.}"
   log "Removing broken symlinks in $dir..."
   find "$dir" -xtype l -print -delete
 }
+
 cmd_usb() {
   local dev="${1:-}" mountpoint="${2:-/mnt/usb}"
   if [[ -z $dev ]]; then
@@ -63,21 +79,24 @@ cmd_usb() {
   sudo mount "$dev" "$mountpoint"
   log "Mounted $dev at $mountpoint"
 }
+
 cmd_sysz() {
-  need du
-  need sort
   local dir="${1:-.}"
+  has du || die "Missing dependency: du"
+  has sort || die "Missing dependency: sort"
   log "Calculating sizes in $dir (top 20)..."
   du -ah --max-depth=1 "$dir" 2> /dev/null | sort -rh | head -n 20
 }
+
 cmd_prsync() {
   local src="${1:-}" dst="${2:-}" jobs="${3:-$(nproc)}"
   [[ -z $src || -z $dst ]] && die "Usage: $0 prsync SRC DST [JOBS]"
-  need rsync
-  need find
+  has rsync || die "Missing dependency: rsync"
+  has find || die "Missing dependency: find"
   log "Scanning source: $src"
-  local tmp
+  local tmp i pids=() pid failed=0
   tmp=$(mktemp -d)
+  # shellcheck disable=SC2064 # expand now: tmp is local, gone when the EXIT trap fires
   trap "rm -rf '$tmp'" EXIT
   # 1. List files with sizes and sort descending (LPT algorithm for better packing)
   find "$src" -type f -printf "%s %P\n" | sort -nr > "$tmp/files"
@@ -105,7 +124,6 @@ cmd_prsync() {
     }' "$tmp/files"
 
   log "Starting $jobs rsync workers..."
-  local pids=() pid failed=0
   for ((i = 0; i < jobs; i++)); do
     if [[ -f "$tmp/chunk_$i" ]]; then
       rsync -a --files-from="$tmp/chunk_$i" "$src" "$dst" &
@@ -118,27 +136,24 @@ cmd_prsync() {
   ((failed == 0)) || die "$failed rsync worker(s) failed"
   log "Parallel sync complete."
 }
-usage() {
-  cat << EOF
-systool - System Maintenance
-Usage: ${0##*/} [COMMAND] [ARGS]
 
-Commands:
-  ln2 LINK > TARGET | TARGET < LINK   Smart symlink creation
-  swap [SIZE] [PATH]                  Create/enable swap (default: 4G /swapfile)
-  symclean [DIR]                      Delete broken symlinks recursively
-  usb [DEV] [MOUNT]                   Mount USB device (interactive if no DEV)
-  sysz [DIR]                          Show top disk usage in directory
-  prsync SRC DST [JOBS]               Parallel rsync with load balancing
-EOF
-  exit 1
+main() {
+  shopt -s nullglob
+  IFS=$'\n\t'
+  if (($# == 0)); then
+    usage
+    exit 1
+  fi
+  local cmd="$1"
+  shift
+  case "$cmd" in
+    ln2 | swap | symclean | usb | sysz | prsync) "cmd_$cmd" "$@" ;;
+    -h | --help)
+      usage
+      exit 1
+      ;;
+    *) die "Unknown command: $cmd" ;;
+  esac
 }
-# --- Main ---
-[[ $# -eq 0 ]] && usage
-CMD="$1"
-shift
-case "$CMD" in
-  ln2 | swap | symclean | usb | sysz | prsync) "cmd_$CMD" "$@" ;;
-  -h | --help) usage ;;
-  *) die "Unknown command: $CMD" ;;
-esac
+
+main "$@"
