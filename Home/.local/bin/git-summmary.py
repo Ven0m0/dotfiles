@@ -161,7 +161,7 @@ def aggregate_stats(repos: list[Path], base: Path) -> None:
         print(f"  {count:{max_cnt_len}}  {author:{max_name_len}}  {pct:.2f}")
 
 
-if __name__ == "__main__":
+def main() -> None:
     if len(sys.argv) != 2:
         sys.exit("Usage: git-summary <directory>")
     base_path = Path(sys.argv[1]).resolve()
@@ -169,3 +169,7 @@ if __name__ == "__main__":
         sys.exit(f"Error: {base_path} is not a directory")
     repos = find_repos(base_path)
     aggregate_stats(repos, base_path)
+
+
+if __name__ == "__main__":
+    main()
