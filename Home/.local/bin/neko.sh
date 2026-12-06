@@ -149,7 +149,7 @@ nekofetch() {
 
   # Render
   if ((is_gif)); then
-    tmp_file="$(mktemp "/tmp/neko_XXXXXX.gif")" || die "mktemp failed" 5
+    tmp_file="$(mktemp "${TMPDIR:-/tmp}/neko_XXXXXX.gif")" || die "mktemp failed" 5
     curl -fsSL "$img_url" -o "$tmp_file" || die "download failed" 6
     case $imgt in
       chafa) chafa --animate on --duration inf -w 9 "$tmp_file" ;;
@@ -164,7 +164,7 @@ nekofetch() {
       chafa) curl -fsSL "$img_url" | chafa -O 6 -w 9 - ;;
       viu) curl -fsSL "$img_url" | viu -w 80 - ;;
       *)
-        tmp_file="$(mktemp "/tmp/neko_XXXXXX")" || die "mktemp failed" 5
+        tmp_file="$(mktemp "${TMPDIR:-/tmp}/neko_XXXXXX")" || die "mktemp failed" 5
         curl -fsSL "$img_url" -o "$tmp_file" || die "download failed" 6
         printf 'Saved: %s\n' "$tmp_file"
         trap - EXIT
