@@ -129,13 +129,13 @@ Commands:
   gif <in> <out> [w]     Video to high-quality GIF
   frame <in> <t> <out>   Extract frame at HH:MM:SS
   combine <v> <a> <out>  Mux video + audio
-  trim <in> <s > <e> <o> Trim video (copy mode)
+  trim <in> <s> <e> <o>  Trim video (copy mode)
   norm <in> <out>        Normalize audio (Loudnorm)
   fade <in> <dur> <out>  Fade in/out (Video+Audio)
   silence <in> <out>     Add silent audio track
   cd-optimize <in> <out> Prep for Audio CD burning
 EOF
-  exit 1
+  exit "${1:-1}"
 }
 
 # --- Main ---
@@ -147,6 +147,6 @@ shift
 case "$CMD" in
   gif | frame | combine | trim | norm | fade | silence) "cmd_$CMD" "$@" ;;
   cd-optimize | cdopt) cmd_cdopt "$@" ;;
-  -h | --help) usage ;;
+  -h | --help) usage 0 ;;
   *) die "Unknown command: $CMD" ;;
 esac
