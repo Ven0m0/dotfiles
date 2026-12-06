@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # claude-setup.sh - rebuild the Claude Code setup (tools, config, plugins, MCP servers) on Arch/CachyOS.
 # Idempotent. A step whose prerequisite is missing or that fails is skipped with a warning, never fatal.
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob
-IFS=$'\n\t'
+
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
 has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '%b[ERROR]%b %s\n' '\e[1;31m' '\e[0m' "$*" >&2
-  exit "${2:-1}"
-}
-warn() { printf '%b[WARN]%b %s\n' '\e[1;33m' '\e[0m' "$*" >&2; }
-log() { printf '%b[INFO]%b %s\n' '\e[1;34m' '\e[0m' "$*"; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
 usage() {
   cat << 'EOF'
@@ -21,20 +19,10 @@ Safe to re-run. Needs ~/.claude/settings.json (deployed by `yadm-sync pull`).
 EOF
 }
 
-case ${1:-} in
-  -h | --help)
-    usage
-    exit 0
-    ;;
-  '') ;;
-  *) die "unknown option: $1 (try -h)" 2 ;;
-esac
-
-export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
-claude_dir=$HOME/.claude
-settings=$claude_dir/settings.json
-vault=$HOME/Nextcloud/obsidian-vault
-share=$HOME/.local/share
+readonly claude_dir=$HOME/.claude
+readonly settings=$claude_dir/settings.json
+readonly vault=$HOME/Nextcloud/obsidian-vault
+readonly share=$HOME/.local/share
 
 # run <desc> <cmd...>: warn instead of aborting when the command fails.
 try() {
@@ -218,10 +206,24 @@ Done. Remaining manual steps:
 EOF
 }
 
-step_packages
-step_uv_tools
-step_bun_globals
-step_deploy
-step_plugins
-step_mcp
-step_finish
+main() {
+  shopt -s nullglob
+  IFS=$'\n\t'
+  case ${1:-} in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    '') ;;
+    *) die "unknown option: $1 (try -h)" 2 ;;
+  esac
+  export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
+  step_packages
+  step_uv_tools
+  step_bun_globals
+  step_deploy
+  step_plugins
+  step_mcp
+  step_finish
+}
+main "$@"
