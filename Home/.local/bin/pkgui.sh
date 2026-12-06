@@ -10,7 +10,8 @@ s=${BASH_SOURCE[0]}
 [[ $s != /* ]] && s=$PWD/$s
 cd -P -- "${s%/*}"
 has() { command -v -- "$1" &> /dev/null; }
-export HOME="/home/${SUDO_USER:-$USER}" SHELL="$(command -v bash)"
+[[ -n ${SUDO_USER:-} ]] && HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+export HOME SHELL="$(command -v bash)"
 readonly R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[34m' C=$'\e[36m' M=$'\e[35m' BD=$'\e[1m' D=$'\e[0m' UL=$'\e[4m' IT=$'\e[3m'
 readonly CFG="${XDG_CONFIG_HOME:-$HOME/.config}/pkgui" CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/pkgui"
 readonly HIST="${PKGUI_HISTORY:-$CACHE/history}" PKGLIST="${PKGUI_PKGLIST:-$CFG/packagelist}"
@@ -40,7 +41,7 @@ for p in ${PARUZ:-paru yay pacman}; do _pkgui_has "$p" && PAC="$p" && break; don
 for f in ${FINDER:-sk fzf}; do _pkgui_has "$f" && FND="$f" && break; done
 [[ -z ${FND:-} ]] && _pkgui_die "No fuzzy finder (sk/fzf)"
 IFS="$_old_ifs"
-FZF_THEME="${FZF_THEME:-hl: italic:#FFFF00,hl+:bold: underline:#FF0000,fg:#98A0C5,fg+:bold:#FFFFFF,bg:#13172A,bg+:#0F1222,border:#75A2F7,label: bold:#75A2F7,preview-fg:#C0CAF5,preview-bg:#0F1222,marker: bold:#FF0000,pointer:bold:#FF0000,prompt:bold:#75A2F7,spinner:#FF0000,header: italic:#75A2F7,info:#FFFF00,scrollbar:#75A2F7,separator:#75A2F7,gutter:#13172A}"
+FZF_THEME="${FZF_THEME:-hl:italic:#FFFF00,hl+:bold:underline:#FF0000,fg:#98A0C5,fg+:bold:#FFFFFF,bg:#13172A,bg+:#0F1222,border:#75A2F7,label:bold:#75A2F7,preview-fg:#C0CAF5,preview-bg:#0F1222,marker:bold:#FF0000,pointer:bold:#FF0000,prompt:bold:#75A2F7,spinner:#FF0000,header:italic:#75A2F7,info:#FFFF00,scrollbar:#75A2F7,separator:#75A2F7,gutter:#13172A}"
 
 _pkgui_ver() { printf '%b%s%b v5.3.0 - Unified Arch Package Manager TUI\n' "$BD" "${0##*/}" "$D"; }
 _pkgui_help() {
@@ -71,7 +72,7 @@ _pkgui_fzf() {
         shift 2
         ;;
       -p)
-        o+=(--preview "$2" --preview-window='down: 60%: wrap')
+        o+=(--preview "$2" --preview-window='down:60%:wrap')
         shift 2
         ;;
       -l)
@@ -212,7 +213,7 @@ _pkgui_search_aur_rpc() {
       -h $'Ctrl-i: install Ctrl-p:PKGBUILD Ctrl-s:info' \
       -l "[AUR:  $count results]" \
       -p "bash -c '$preview_fn'" \
-      -b "ctrl-i: execute($PAC -S {1} </dev/tty >/dev/tty 2>&1)+abort" \
+      -b "ctrl-i:execute($PAC -S {1} </dev/tty >/dev/tty 2>&1)+abort" \
       -b "ctrl-p:execute(curl -fsSL 'https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h={1}' | less)+abort" | cut -f1)
 
   [[ -z $selected ]] && return 0
@@ -428,7 +429,7 @@ _pkgui_gen_lists() {
   find "$d" -name '*.txt' -printf '%p %s\n'
 }
 _pkgui_backup() {
-  local b="$PKGLIST. $(date +%Y%m%d-%H%M%S)"
+  local b="$PKGLIST.$(date +%Y%m%d-%H%M%S)"
   pacman -Qeq > "$b"
   _pkgui_msg "Backup: $b"
 }
@@ -440,7 +441,7 @@ _pkgui_restore() {
     _pkgui_warn "No backups"
     return 1
   }
-  b=$(find . -maxdepth 1 -name "$PKGLIST.*" -printf '%T@ %p\0' | sort -zrn | cut -zd' ' -f2- | tr '\0' '\n' | _pkgui_fzf -h "Backup" -p "cat {}")
+  b=$(find "${PKGLIST%/*}" -maxdepth 1 -name "${PKGLIST##*/}.*" -printf '%T@ %p\0' | sort -zrn | cut -zd' ' -f2- | tr '\0' '\n' | _pkgui_fzf -h "Backup" -p "cat {}")
   [[ -z $b ]] && return
   _pkgui_msg "Restoring:  $b"
   [[ $PAC == pacman ]] && xargs -a "$b" sudo pacman -S --needed || xargs -a "$b" "$PAC" -S --needed
@@ -565,7 +566,7 @@ _pkgui_menu() {
   local choice
   while :; do
     choice=$(
-      cat << 'MENU' | "$FND" --prompt='Action:  ' --height=40 --header="pkgui v5.3" || exit 0
+      cat << 'MENU' | "$FND" --prompt='Action:  ' --height=40 --header="pkgui v5.3"
 s - Search packages
 S - Search & install
 l - List local
@@ -593,7 +594,7 @@ n - Desktop notify
 h - Help
 v - Version
 MENU
-    )
+    ) || return 0
     case "${choice%% *}" in
       s) _pkgui_search ;;
       S) _pkgui_search | _pkgui_inst ;;
