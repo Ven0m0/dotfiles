@@ -4,10 +4,10 @@
 set -euo pipefail
 
 # --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
-has() { command -v -- "$1" &>/dev/null; }
+has() { command -v -- "$1" &> /dev/null; }
 log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
 warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
-die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2; exit "${2:-1}"; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
 # --- end std helpers ---
 ok() { printf '\e[32mOK:\e[0m %s\n' "$*" >&2; }
 readonly BLD=$'\e[1m' BLU=$'\e[34m' DEF=$'\e[0m'
