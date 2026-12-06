@@ -106,7 +106,7 @@ process_recursive() {
   local in="$1" out="$2"
   [[ -n "$out" ]] || die "Recursive mode requires <outdir>"
   mkdir -p "$out"
-  local candidates=() src dst rel
+  local candidates=() src dst rel failed=0
   mapfile -t candidates < <(scan_files "$in")
   [[ ${#candidates[@]} -eq 0 ]] && {
     log "No files found"
@@ -116,8 +116,9 @@ process_recursive() {
     [[ ${src,,} =~ $EXT_RE ]] || continue
     rel="${src#"$in"/}"
     dst="$out/${rel%.*}.${TARGET_EXT}"
-    encode_one "$src" "$dst"
+    encode_one "$src" "$dst" || failed=$((failed + 1))
   done
+  ((failed == 0)) || die "$failed file(s) failed to encode"
 }
 process_smart() {
   local in="$1"

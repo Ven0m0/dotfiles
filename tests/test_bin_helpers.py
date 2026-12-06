@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-BIN = pathlib.Path("Home/.local/bin")
+BIN = pathlib.Path(__file__).resolve().parents[1] / "Home/.local/bin"
 EXEMPT = {"xdg-open", "codium.sh"}
 
 CANONICAL = {

@@ -47,7 +47,8 @@ def minify_font(input_path: str) -> int:
     font.simplify()
 
     # 4. Prepare Output Filename
-    output_path = input_file.parent / f"{input_file.stem}_minified{input_file.suffix}"
+    suffix = input_file.suffix if input_file.suffix.lower() in (".otf", ".ttf", ".woff", ".woff2") else ".ttf"
+    output_path = input_file.parent / f"{input_file.stem}_minified{suffix}"
 
     # 5. Generate the Font with Minification Flags
     # 'short-post': Drops internal glyph names (e.g., "afii10017" becomes an index).

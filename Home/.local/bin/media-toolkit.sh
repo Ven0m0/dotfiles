@@ -72,8 +72,8 @@ cmd_pngzip() {
 cmd_towebp() {
   has cwebp || die "missing: cwebp"
   local q=80 m=4 opts=()
-  while getopts "lq:z:f:" opt; do
-    case $opt in l) opts+=("-lossless") ;; q) q=$OPTARG ;; z) m=$OPTARG ;; f) opts+=("-f" "$OPTARG") ;; *) ;; esac
+  while getopts "lq:z:f" opt; do
+    case $opt in l) opts+=("-lossless") ;; q) q=$OPTARG ;; z) m=$OPTARG ;; f) opts+=("-f" "60") ;; *) ;; esac
   done
   shift $((OPTIND - 1))
   local path="${1:-.}"
