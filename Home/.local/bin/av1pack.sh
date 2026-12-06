@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
+# av1pack.sh - Unified AV1 encoder: single file, recursive batch or smart scan
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
 shopt -s nullglob globstar
 IFS=$'\n\t' LC_ALL=C
-# Unified AV1 Encoder:  Single file or recursive batch
+
 # Usage:
 #   av1pack <file> <out>                 → encode single file
 #   av1pack -r <dir> <outdir>            → recurse, keep structure
@@ -12,9 +13,16 @@ readonly OUT_SUFFIX="_av1"
 readonly TARGET_EXT="mkv"
 readonly MAX_JOBS=1
 readonly EXT_RE='.(mp4|mov|mkv|webm|mts|m2ts|avi|wmv|flv|ts)$'
+readonly SMART_VF="scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))',deband"
+readonly -a SMART_ARGS=(-c:v libsvtav1 -preset 3 -crf 26 -g 600 -pix_fmt yuv420p10le -svtav1-params "tune=0:film-grain=6:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=1:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1" -vf "$SMART_VF" -c:a libopus -b:a 128k -ac 2 -rematrix_maxval 1.0)
+
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
 has() { command -v -- "$1" &> /dev/null; }
-log() { printf '[%s] %s\n' "$(date +'%H:%M:%S')" "$*"; }
-err() { printf '[%s] [ERR] %s\n' "$(date +'%H:%M:%S')" "$*" >&2; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
+
 is_av1() {
   local codec
   codec=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "$1" 2> /dev/null || echo "err")
@@ -23,7 +31,7 @@ is_av1() {
 _check_av1_worker() {
   for f in "$@"; do
     if is_av1 "$f"; then
-      log "Skip AV1: $f" >&2
+      log "Skip AV1: $f"
     else
       printf "%s\0" "$f"
     fi
@@ -39,36 +47,40 @@ encode_one() {
     -c:v libsvtav1 -preset 3 -crf 26 -g 600 -pix_fmt yuv420p10le \
     -svtav1-params "tune=0:film-grain=6:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=1:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1" \
     -c:a libopus -b:a 128k -ac 2 -rematrix_maxval 1.0 "$dst" || {
-      err "Failed: $src"
+      warn "Failed: $src"
       rm -f "$dst"
       return 1
     }
 }
 run_ffzap() {
-  local list_file="$1" args="$2"
+  local list_file="$1" args
+  # ffzap takes one argument string: join with spaces and quote the filter
+  args=$(
+    IFS=' '
+    printf '%s' "${SMART_ARGS[*]/"$SMART_VF"/\"$SMART_VF\"}"
+  )
   log "Engine: ffzap batch"
   ffzap --file-list "$list_file" --overwrite -f "$args" -o "{{dir}}/{{name}}${OUT_SUFFIX}.${TARGET_EXT}"
 }
 run_ffmpeg_loop() {
   local -n targets=$1
-  local args="$2" active=0
+  local active=0
   log "Engine: ffmpeg sequential (Max: $MAX_JOBS)"
   for src in "${targets[@]}"; do
     local dst="${src%.*}${OUT_SUFFIX}.${TARGET_EXT}"
     (
-      # shellcheck disable=SC2086
-      if ffmpeg -v error -stats -hide_banner -nostdin -y -i "$src" $args "$dst"; then
+      if ffmpeg -v error -stats -hide_banner -nostdin -y -i "$src" "${SMART_ARGS[@]}" "$dst"; then
         log "Done: $dst"
       else
-        err "Failed: $src"
+        warn "Failed: $src"
         [[ -f "$dst" ]] && rm -f "$dst"
       fi
     ) &
-    ((active++))
-    ((active >= MAX_JOBS)) && {
+    active=$((active + 1))
+    if ((active >= MAX_JOBS)); then
       wait -n
-      ((active--))
-    }
+      active=$((active - 1))
+    fi
   done
   wait
 }
@@ -77,15 +89,12 @@ scan_files() {
   if has fd; then
     fd -tf -e mkv -e mp4 -e mov -e avi -e webm -e mts -e m2ts -e wmv -e flv -e ts . "$root"
   else
-    find "$root" -type f \( -name "*.mkv" -o -name "*.mp4" -o -name "*.mov" -o -name "*.avi" -o -name "*.webm" -o -name "*.mts" -o -name "*.m2ts" -o -name "*. wmv" -o -name "*.flv" -o -name "*.ts" \)
+    find "$root" -type f \( -name "*.mkv" -o -name "*.mp4" -o -name "*.mov" -o -name "*.avi" -o -name "*.webm" -o -name "*.mts" -o -name "*.m2ts" -o -name "*.wmv" -o -name "*.flv" -o -name "*.ts" \)
   fi
 }
 process_single_file() {
   local in="$1" out="$2"
-  [[ ${in,,} =~ $EXT_RE ]] || {
-    err "Unsupported:  $in"
-    return 1
-  }
+  [[ ${in,,} =~ $EXT_RE ]] || die "Unsupported:  $in"
   [[ -z "$out" ]] && out="."
   mkdir -p "$out"
   local dst="$out"
@@ -95,10 +104,7 @@ process_single_file() {
 }
 process_recursive() {
   local in="$1" out="$2"
-  [[ -z "$out" ]] && {
-    err "Recursive mode requires <outdir>"
-    return 1
-  }
+  [[ -n "$out" ]] || die "Recursive mode requires <outdir>"
   mkdir -p "$out"
   local candidates=() src dst rel
   mapfile -t candidates < <(scan_files "$in")
@@ -141,68 +147,42 @@ process_smart() {
     return 0
   }
   log "Queued:  ${#valid[@]}"
-  local args="-c:v libsvtav1 -preset 3 -crf 26 -g 600 -pix_fmt yuv420p10le -svtav1-params tune=0:film-grain=6:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=1:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1 -vf \"scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))',deband\" -c:a libopus -b:a 128k -ac 2 -rematrix_maxval 1.0"
   if has ffzap; then
     local list
     list=$(mktemp)
     printf '%s\n' "${valid[@]}" > "$list"
-    run_ffzap "$list" "$args"
+    run_ffzap "$list"
     rm -f "$list"
   else
-    run_ffmpeg_loop valid "$args"
+    run_ffmpeg_loop valid
   fi
 }
 main() {
   local recursive=0 smart=0 in="" out=""
-  # Parse flags
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      -r)
-        recursive=1
-        shift
-        ;;
-      -s)
-        smart=1
-        shift
-        ;;
+      -r) recursive=1 ;;
+      -s) smart=1 ;;
       *) break ;;
     esac
+    shift
   done
-  [[ $# -lt 1 ]] && {
-    err "Usage: ${0##*/} [-r|-s] <input> [<outdir>]"
-    exit 1
-  }
+  [[ $# -ge 1 ]] || die "Usage: ${0##*/} [-r|-s] <input> [<outdir>]"
   in="$1"
   out="${2:-}"
-  # Validate dependencies
-  has ffmpeg || {
-    err "Missing ffmpeg"
-    exit 1
-  }
-  has ffprobe || {
-    err "Missing ffprobe"
-    exit 1
-  }
-  # Mode:  Single file
+  has ffmpeg || die "Missing ffmpeg"
+  has ffprobe || die "Missing ffprobe"
   if [[ -f "$in" ]]; then
-    process_single_file "$in" "$out" || exit 1
-    exit 0
+    process_single_file "$in" "$out"
+    return 0
   fi
-  # Mode: Directory
-  [[ -d "$in" ]] || {
-    err "Input not found: $in"
-    exit 1
-  }
+  [[ -d "$in" ]] || die "Input not found: $in"
   if [[ $recursive -eq 1 ]]; then
-    process_recursive "$in" "$out" || exit 1
-    exit 0
+    process_recursive "$in" "$out"
+  elif [[ $smart -eq 1 ]]; then
+    process_smart "$in"
+  else
+    die "For directories use -r (recursive) or -s (smart scan)"
   fi
-  if [[ $smart -eq 1 ]]; then
-    process_smart "$in" || exit 1
-    exit 0
-  fi
-  err "For directories use -r (recursive) or -s (smart scan)"
-  exit 1
 }
-
 main "$@"
