@@ -1,14 +1,35 @@
 #!/usr/bin/env bash
+# office.sh - Office document compression, linting and metadata stripping
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
 shopt -s nullglob globstar
 IFS=$'\n\t'
 export LC_ALL=C LANG=C
-die() {
-  printf '%s\n' "$*" >&2
-  exit 1
+
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &>/dev/null; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2; exit "${2:-1}"; }
+# --- end std helpers ---
+
+usage() {
+  cat << 'EOF'
+office.sh - Office document compression & linting
+Usage: office.sh <cmd> [args]
+Commands:
+  compress <file> [mode]    Compress single file (mode: deflate|zstd|lossy)
+  batch <mode> [dir]        Batch compress (parallel if available)
+  media <file> [mode]       Compress embedded images/PDFs (mode: lossless|lossy)
+  deep <file> [mode]        Full compress: archive + media
+  lint [dir]                Validate office documents
+  strip <file>              Remove metadata
+  stats <file>              Show document statistics
+Examples:
+  office.sh compress doc.odt zstd
+  office.sh batch deflate ./docs
+  office.sh media report.docx lossy
+EOF
 }
-has() { command -v "$1" &> /dev/null; }
-req() { has "$1" || die "missing: $1"; }
 img_opt() { case $1 in *.png) has oxipng && oxipng -q -o2 "$1" || has optipng && optipng -q "$1" ;; *.jpg | *.jpeg) has jpegoptim && jpegoptim -q -s "$1" ;; esac; }
 pdf_opt() {
   local p=$1 mode=$2
@@ -84,7 +105,7 @@ compress_file() {
       repack "$f" "${f%.*}-$sfx.${f##*.}" "${zargs[@]}"
       ;;
     *)
-      printf 'skip: %s\n' "$f" >&2
+      warn "skip: $f"
       return 1
       ;;
   esac
@@ -129,24 +150,6 @@ show_stats() {
       ;;
   esac
 }
-usage() {
-  cat << 'EOF'
-office.sh - Office document compression & linting
-Usage: office.sh <cmd> [args]
-Commands:
-  compress <file> [mode]    Compress single file (mode: deflate|zstd|lossy)
-  batch <mode> [dir]        Batch compress (parallel if available)
-  media <file> [mode]       Compress embedded images/PDFs (mode: lossless|lossy)
-  deep <file> [mode]        Full compress: archive + media
-  lint [dir]                Validate office documents
-  strip <file>              Remove metadata
-  stats <file>              Show document statistics
-Examples:
-  office.sh compress doc.odt zstd
-  office.sh batch deflate ./docs
-  office.sh media report.docx lossy
-EOF
-}
 main() {
   [[ $# -lt 1 ]] && {
     usage
@@ -182,6 +185,4 @@ main() {
       ;;
   esac
 }
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  main "$@"
-fi
+main "$@"
