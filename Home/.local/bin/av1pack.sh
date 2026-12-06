@@ -12,6 +12,8 @@ readonly OUT_SUFFIX="_av1"
 readonly TARGET_EXT="mkv"
 readonly MAX_JOBS=1
 readonly EXT_RE='.(mp4|mov|mkv|webm|mts|m2ts|avi|wmv|flv|ts)$'
+readonly SMART_VF="scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))',deband"
+readonly -a SMART_ARGS=(-c:v libsvtav1 -preset 3 -crf 26 -g 600 -pix_fmt yuv420p10le -svtav1-params "tune=0:film-grain=6:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=1:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1" -vf "$SMART_VF" -c:a libopus -b:a 128k -ac 2 -rematrix_maxval 1.0)
 has() { command -v -- "$1" &> /dev/null; }
 log() { printf '[%s] %s\n' "$(date +'%H:%M:%S')" "$*"; }
 err() { printf '[%s] [ERR] %s\n' "$(date +'%H:%M:%S')" "$*" >&2; }
@@ -45,30 +47,34 @@ encode_one() {
     }
 }
 run_ffzap() {
-  local list_file="$1" args="$2"
+  local list_file="$1" args
+  # ffzap takes one argument string: join with spaces and quote the filter
+  args=$(
+    IFS=' '
+    printf '%s' "${SMART_ARGS[*]/"$SMART_VF"/\"$SMART_VF\"}"
+  )
   log "Engine: ffzap batch"
   ffzap --file-list "$list_file" --overwrite -f "$args" -o "{{dir}}/{{name}}${OUT_SUFFIX}.${TARGET_EXT}"
 }
 run_ffmpeg_loop() {
   local -n targets=$1
-  local args="$2" active=0
+  local active=0
   log "Engine: ffmpeg sequential (Max: $MAX_JOBS)"
   for src in "${targets[@]}"; do
     local dst="${src%.*}${OUT_SUFFIX}.${TARGET_EXT}"
     (
-      # shellcheck disable=SC2086
-      if ffmpeg -v error -stats -hide_banner -nostdin -y -i "$src" $args "$dst"; then
+      if ffmpeg -v error -stats -hide_banner -nostdin -y -i "$src" "${SMART_ARGS[@]}" "$dst"; then
         log "Done: $dst"
       else
         err "Failed: $src"
         [[ -f "$dst" ]] && rm -f "$dst"
       fi
     ) &
-    ((active++))
-    ((active >= MAX_JOBS)) && {
+    active=$((active + 1))
+    if ((active >= MAX_JOBS)); then
       wait -n
-      ((active--))
-    }
+      active=$((active - 1))
+    fi
   done
   wait
 }
@@ -77,7 +83,7 @@ scan_files() {
   if has fd; then
     fd -tf -e mkv -e mp4 -e mov -e avi -e webm -e mts -e m2ts -e wmv -e flv -e ts . "$root"
   else
-    find "$root" -type f \( -name "*.mkv" -o -name "*.mp4" -o -name "*.mov" -o -name "*.avi" -o -name "*.webm" -o -name "*.mts" -o -name "*.m2ts" -o -name "*. wmv" -o -name "*.flv" -o -name "*.ts" \)
+    find "$root" -type f \( -name "*.mkv" -o -name "*.mp4" -o -name "*.mov" -o -name "*.avi" -o -name "*.webm" -o -name "*.mts" -o -name "*.m2ts" -o -name "*.wmv" -o -name "*.flv" -o -name "*.ts" \)
   fi
 }
 process_single_file() {
@@ -141,15 +147,14 @@ process_smart() {
     return 0
   }
   log "Queued:  ${#valid[@]}"
-  local args="-c:v libsvtav1 -preset 3 -crf 26 -g 600 -pix_fmt yuv420p10le -svtav1-params tune=0:film-grain=6:enable-qm=1:qm-min=0:enable-variance-boost=1:tf-strength=1:sharpness=1:tile-columns=1:tile-rows=0:enable-dlf=2:scd=1 -vf \"scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))',deband\" -c:a libopus -b:a 128k -ac 2 -rematrix_maxval 1.0"
   if has ffzap; then
     local list
     list=$(mktemp)
     printf '%s\n' "${valid[@]}" > "$list"
-    run_ffzap "$list" "$args"
+    run_ffzap "$list"
     rm -f "$list"
   else
-    run_ffmpeg_loop valid "$args"
+    run_ffmpeg_loop valid
   fi
 }
 main() {
