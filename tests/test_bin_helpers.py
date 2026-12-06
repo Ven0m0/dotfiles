@@ -9,10 +9,10 @@ BIN = pathlib.Path("Home/.local/bin")
 EXEMPT = {"xdg-open", "codium.sh"}
 
 CANONICAL = {
-    "has": 'has() { command -v -- "$1" &>/dev/null; }',
+    "has": 'has() { command -v -- "$1" &> /dev/null; }',
     "log": "log() { printf '\\e[34m::\\e[0m %s\\n' \"$*\" >&2; }",
     "warn": "warn() { printf '\\e[33mWARN:\\e[0m %s\\n' \"$*\" >&2; }",
-    "die": 'die() { printf \'\\e[31mERROR:\\e[0m %s\\n\' "$1" >&2; exit "${2:-1}"; }',
+    "die": 'die() { printf \'\\e[31mERROR:\\e[0m %s\\n\' "$1" >&2 && exit "${2:-1}"; }',
 }
 
 DEF_RE = re.compile(r"^\s*(?:function\s+)?(has|log|warn|die)\s*(?:\(\))?\s*\{")
