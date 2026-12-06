@@ -14,18 +14,19 @@ die() {
 # Prefer kdotool, then ydotool. Keys fallback to wtype only if a click backend exists.
 click_backend=""
 key_backend=""
-if has kdotool; then
-  click_backend="kdotool"
-  key_backend="kdotool"
-elif has ydotool; then
-  click_backend="ydotool"
-  key_backend="ydotool"
-elif has wtype; then
-  key_backend="wtype"
-fi
-
-[[ -z $click_backend ]] && die "Need kdotool or ydotool for clicks."
-[[ -z $key_backend ]] && die "Need kdotool, ydotool, or wtype for keys."
+detect_backends() {
+  if has kdotool; then
+    click_backend="kdotool"
+    key_backend="kdotool"
+  elif has ydotool; then
+    click_backend="ydotool"
+    key_backend="ydotool"
+  elif has wtype; then
+    key_backend="wtype"
+  fi
+  [[ -z $click_backend ]] && die "Need kdotool or ydotool for clicks."
+  [[ -z $key_backend ]] && die "Need kdotool, ydotool, or wtype for keys."
+}
 # Config (tweak if needed)
 FISH_CLICK_DOWN_S=0.10
 FISH_RECAST_WAIT_S=9.50
@@ -73,6 +74,7 @@ start_fish() {
     log "Fishing already running (pid ${pid})."
     return
   fi
+  set -m # own process group so stop can kill the loop and its sleep/click children
   (while :; do
     click_right_once
     sleep "$FISH_CLICK_DOWN_S"
@@ -81,6 +83,7 @@ start_fish() {
     sleep "$FISH_CLICK_DOWN_S"
     sleep "$FISH_POST_CAST_S"
   done) &
+  set +m
   echo $! > "$PID_FISH"
   log "Fishing started (pid $!)."
 }
@@ -88,7 +91,8 @@ stop_fish() {
   local p=""
   [[ -f $PID_FISH ]] && p=$(< "$PID_FISH")
   if is_running "$p"; then
-    kill "$p" && rm -f "$PID_FISH"
+    kill -- "-$p" 2> /dev/null || kill "$p"
+    rm -f "$PID_FISH"
     log "Fishing stopped."
   else
     rm -f "$PID_FISH"
@@ -102,6 +106,7 @@ start_eat() {
     log "Eating timer already running (pid ${pid})."
     return
   fi
+  set -m
   (while :; do
     sleep "$EAT_INTERVAL_S"
     sleep "$EAT_PRE_SWAP_S"
@@ -113,6 +118,7 @@ start_eat() {
     press_key "$EAT_SWAP_BACK_KEY"
     sleep 0.2
   done) &
+  set +m
   echo $! > "$PID_EAT"
   log "Eating timer started (pid $!)."
 }
@@ -121,7 +127,8 @@ stop_eat() {
   local p=""
   [[ -f $PID_EAT ]] && p=$(< "$PID_EAT")
   if is_running "$p"; then
-    kill "$p" && rm -f "$PID_EAT"
+    kill -- "-$p" 2> /dev/null || kill "$p"
+    rm -f "$PID_EAT"
     log "Eating timer stopped."
   else
     rm -f "$PID_EAT"
@@ -143,6 +150,10 @@ usage() {
   exit 1
 }
 cmd="${1:-}"
+case "$cmd" in
+  fish-start | fish-toggle | eat-start | eat-toggle) detect_backends ;;
+  *) ;;
+esac
 case "$cmd" in
   fish-start) start_fish ;;
   fish-stop) stop_fish ;;
