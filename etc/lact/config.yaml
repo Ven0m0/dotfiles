@@ -1,0 +1,16 @@
+version: 7
+daemon:
+  log_level: info
+  admin_group: wheel
+  disable_clocks_cleanup: false
+apply_settings_timer: 5
+gpus:
+  10DE:1E81-19DA:6500-0000:01:00.0:
+    fan_control_enabled: false
+    # RTX 2080 SUPER OC (P0). No min/max_core_clock: gpu-clocks.sh owns clock locking.
+    gpu_clock_offsets:
+      0: 110
+    mem_clock_offsets:
+      0: 850
+current_profile: null
+auto_switch_profiles: false
