@@ -3,7 +3,8 @@
 set -euo pipefail
 shopt -s nullglob globstar
 IFS=$'\n\t'
-export HOME="/home/${SUDO_USER:-$USER}" LC_ALL=C
+export LC_ALL=C
+[[ -n ${SUDO_USER:-} ]] && export HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
 
 # --- Helpers ---
 B=$'\e[1;34m' G=$'\e[1;32m' R=$'\e[1;31m' X=$'\e[0m'
@@ -63,20 +64,18 @@ cmd_pngzip() {
 cmd_towebp() {
   req cwebp
   local q=80 m=4 opts=()
-  while getopts "lq:z:f" opt; do
-    case $opt in l) opts+=("-lossless") ;; q) q=$OPTARG ;; z) m=$OPTARG ;; f) opts+=("-f") ;; esac
+  while getopts "lq:z:f:" opt; do
+    case $opt in l) opts+=("-lossless") ;; q) q=$OPTARG ;; z) m=$OPTARG ;; f) opts+=("-f" "$OPTARG") ;; esac
   done
   shift $((OPTIND - 1))
   local path="${1:-.}"
   log "Converting to WebP in $path (Jobs: $(nproc))..."
 
-  local cwebp_cmd="cwebp -q $(printf %q "$q") -m $(printf %q "$m")"
-  for opt in "${opts[@]}"; do cwebp_cmd="$cwebp_cmd $(printf %q "$opt")"; done
-  export cwebp_cmd
+  local cwebp_options=(-q "$q" -m "$m" "${opts[@]}")
 
   find -- "$path" -type f \( -iname "*.jpg" -o -iname "*.png" \) -print0 \
     | xargs -0 -r -P$(nproc) -n 16 bash -c '
-      local inner_cwebp_args=()
+      inner_cwebp_args=()
       while [[ "$1" != "--" ]]; do # Use a separator to distinguish options from files
         inner_cwebp_args+=("$1")
         shift
@@ -93,22 +92,26 @@ cmd_vid() {
   local mode=$1 file=$2 opts
   [[ -f $file ]] || die "No file: $file"
   case $mode in
-    1080) opts="-c:v libx264 -preset medium -crf 23 -c:a copy" ;;
-    4k) opts="-c:v libx265 -preset medium -crf 28 -c:a copy" ;;
+    1080) opts=(-c:v libx264 -preset medium -crf 23 -c:a copy) ;;
+    4k) opts=(-c:v libx265 -preset medium -crf 28 -c:a copy) ;;
   esac
   log "Transcoding $file to $mode..."
-  ffmpeg -i "$file" $opts "${file%.*}_${mode}.mp4"
+  ffmpeg -i "$file" "${opts[@]}" "${file%.*}_${mode}.mp4"
 }
 
 cmd_img() {
   req convert
-  local mode=$1 img=$2
+  local mode=$1 img=$2 ext=$1
   shift 2
   [[ -f $img ]] || die "No image: $img"
+  [[ $mode == jpgsmall ]] && ext=jpg
+  local out="${img%.*}.$ext"
+  # never overwrite the source
+  [[ $out == "$img" ]] && out="${img%.*}_new.$ext"
   case $mode in
-    jpg) convert "$img" -quality 85 "${img%.*}.jpg" ;;
-    jpgsmall) convert "$img" -resize 1920x1080 -quality 85 "${img%.*}.jpg" ;;
-    png) convert "$img" "${img%.*}.png" ;;
+    jpg) convert "$img" -quality 85 "$out" ;;
+    jpgsmall) convert "$img" -resize 1920x1080 -quality 85 "$out" ;;
+    png) convert "$img" "$out" ;;
   esac
 }
 
@@ -124,7 +127,7 @@ Commands:
   pngzip [opts] [path]  Optimize PNGs (Parallel)
   towebp [opts] [path]  Convert to WebP (Parallel)
   vid1080/vid4k <file>  Transcode Video
-  jpg/png/small <img>   Image conversion
+  jpg/png/jpgsmall <img> Image conversion
 EOF
   exit 1
 }
