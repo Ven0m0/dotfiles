@@ -7,26 +7,6 @@ die() {
 }
 log() { printf '\e[34mINFO: %s\e[0m\n' "$*"; }
 
-# Fix KDE Plasma panels/menus not loading after boot
-# Run this when taskbar/panels are missing
-set -euo pipefail
-
-has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '\e[31mERROR: %s\e[0m\n' "$*" >&2; exit 1
-}
-log() { printf '\e[34mINFO: %s\e[0m\n' "$*"; }
-
-# Fix KDE Plasma panels/menus not loading after boot
-# Run this when taskbar/panels are missing
-set -euo pipefail
-
-has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '\e[31mERROR: %s\e[0m\n' "$*" >&2; exit 1
-}
-log() { printf '\e[34mINFO: %s\e[0m\n' "$*"; }
-
 main() {
   [[ $# -eq 0 ]] || die "Usage: fix-plasma-panels.sh"
 
