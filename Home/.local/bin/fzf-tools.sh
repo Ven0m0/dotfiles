@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
+# fzf-tools.sh - Unified fuzzy finder utilities (preview, git, grep, man)
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
 shopt -s nullglob globstar
 export LC_ALL=C
-IFS=$'\n\t' SHELL=/usr/bin/bash
+IFS=$'\n\t'
 
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
 has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '%b[ERROR]%b %s\n' '\e[1;31m' '\e[0m' "$*" >&2
-  exit "${2:-1}"
-}
-warn() { printf '%b[WARN]%b %s\n' '\e[1;33m' '\e[0m' "$*" >&2; }
-log() { printf '%b[INFO]%b %s\n' '\e[1;34m' '\e[0m' "$*"; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
-for f in sk fzf; do has "$f" && FZF="$f" && break; done
-[[ -n ${FZF:-} ]] || die "No fuzzy finder (fzf/sk) found"
+FZF="" GIT="" BAT_CMD=cat _EXT=""
+
 batcmd() { has batcat && printf 'batcat' || has bat && printf 'bat' || printf 'cat'; }
 usage() {
   cat << 'EOF'
@@ -36,93 +34,92 @@ EXAMPLES:
   fzf-tools man ssh
 EOF
 }
+# Helper: Get extension (lowercase) without subshell
+ext_of() {
+  local b="${1##*/}"
+  b="${b##*.}"
+  _EXT="${b,,}"
+}
+
+preview_text() {
+  local file="$1" center="${2:-0}" ext="${3:-}"
+  [[ -z $ext ]] && {
+    ext_of "$file"
+    ext="$_EXT"
+  }
+  case "$ext" in
+    md | markdown) has glow && {
+      glow --style=auto --width "$((${FZF_PREVIEW_COLUMNS:-80} - 1))" -- "$file"
+      return
+    } ;;
+    htm | html) has w3m && {
+      w3m -T text/html -dump -- "$file"
+      return
+    } ;;
+  esac
+  if [[ $BAT_CMD == cat ]]; then
+    sed -n '1,400p' -- "$file"
+  else
+    "$BAT_CMD" --style="${BAT_STYLE:-numbers}" --color=always --pager=never --highlight-line="${center:-0}" -- "$file"
+  fi
+}
+
+preview_file() {
+  local loc="$1" center="${2:-0}"
+
+  # Fast path: Directory (avoid file check)
+  if [[ -d "$loc" ]]; then
+    has eza && eza -T -L 2 -- "$loc" || find -- "$loc" -maxdepth 2 -printf '%y %p\n'
+    return
+  fi
+
+  # Fast path: Check extension to avoid expensive 'file' calls
+  ext_of "$loc"
+  local ext="$_EXT"
+
+  # Known text formats
+  if [[ "$ext" =~ ^(txt|sh|bash|zsh|fish|py|rb|js|ts|jsx|tsx|css|xml|yaml|yml|toml|ini|conf|cfg|c|h|cpp|hpp|rs|go|java|kt|swift|php|pl|pm|lua|vim|md|markdown|html|htm|json)$ ]]; then
+    if [[ "$ext" == "json" ]] && has jq; then
+      jq -C . "$loc" 2> /dev/null || preview_text "$loc" "$center" "$ext"
+      return
+    fi
+    preview_text "$loc" "$center" "$ext"
+    return
+  fi
+
+  # Known binary formats
+  if [[ "$ext" =~ ^(png|jpg|jpeg|gif|webp|ico|tiff|bmp|pdf|zip|tar|gz|xz|7z|rar|iso|jar)$ ]]; then
+    file --brief --dereference -- "$loc"
+    return
+  fi
+
+  # Fallback for unknown extensions: check mime type (slow)
+  local mime
+  mime=$(file --mime-type -b -- "$loc" || printf '')
+  case "$mime" in
+    text/*) preview_text "$loc" "$center" ;;
+    application/json) has jq && jq -C . "$loc" 2> /dev/null || preview_text "$loc" "$center" ;;
+    *) file --brief --dereference -- "$loc" ;;
+  esac
+}
+
+parse_arg() {
+  local in="$1" file="$1" center=0
+  if [[ ! -r $file ]]; then
+    [[ $file =~ ^(.+):([0-9]+)\ *$ ]] && [[ -r ${BASH_REMATCH[1]} ]] && {
+      file="${BASH_REMATCH[1]}"
+      center="${BASH_REMATCH[2]}"
+    }
+  fi
+  printf '%s\n%s\n' "${file/#\~\//$HOME/}" "$center"
+}
+
 cmd_preview() {
   local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/fzf"
   mkdir -p "$cache_dir" || :
 
   # Optimization: Resolve bat command once to avoid repeated subshells
-  local BAT_CMD
   if has batcat; then BAT_CMD="batcat"; elif has bat; then BAT_CMD="bat"; else BAT_CMD="cat"; fi
-
-  # Helper: Get extension (lowercase) without subshell
-  ext_of() {
-    local b="${1##*/}"
-    b="${b##*.}"
-    _EXT="${b,,}"
-  }
-
-  preview_text() {
-    local file="$1" center="${2:-0}" ext="${3:-}"
-    [[ -z $ext ]] && {
-      ext_of "$file"
-      ext="$_EXT"
-    }
-    case "$ext" in
-      md | markdown) has glow && {
-        glow --style=auto --width "$((${FZF_PREVIEW_COLUMNS:-80} - 1))" -- "$file"
-        return
-      } ;;
-      htm | html) has w3m && {
-        w3m -T text/html -dump -- "$file"
-        return
-      } ;;
-    esac
-    if [[ $BAT_CMD == cat ]]; then
-      sed -n '1,400p' -- "$file"
-    else
-      "$BAT_CMD" --style="${BAT_STYLE:-numbers}" --color=always --pager=never --highlight-line="${center:-0}" -- "$file"
-    fi
-  }
-
-  preview_file() {
-    local loc="$1" center="${2:-0}"
-
-    # Fast path: Directory (avoid file check)
-    if [[ -d "$loc" ]]; then
-      has eza && eza -T -L 2 -- "$loc" || find -- "$loc" -maxdepth 2 -printf '%y %p\n'
-      return
-    fi
-
-    # Fast path: Check extension to avoid expensive 'file' calls
-    ext_of "$loc"
-    local ext="$_EXT"
-
-    # Known text formats
-    if [[ "$ext" =~ ^(txt|sh|bash|zsh|fish|py|rb|js|ts|jsx|tsx|css|xml|yaml|yml|toml|ini|conf|cfg|c|h|cpp|hpp|rs|go|java|kt|swift|php|pl|pm|lua|vim|md|markdown|html|htm|json)$ ]]; then
-      if [[ "$ext" == "json" ]] && has jq; then
-        jq -C . "$loc" 2> /dev/null || preview_text "$loc" "$center" "$ext"
-        return
-      fi
-      preview_text "$loc" "$center" "$ext"
-      return
-    fi
-
-    # Known binary formats
-    if [[ "$ext" =~ ^(png|jpg|jpeg|gif|webp|ico|tiff|bmp|pdf|zip|tar|gz|xz|7z|rar|iso|jar)$ ]]; then
-      file --brief --dereference -- "$loc"
-      return
-    fi
-
-    # Fallback for unknown extensions: check mime type (slow)
-    local mime
-    mime=$(file --mime-type -b -- "$loc" || printf '')
-    case "$mime" in
-      text/*) preview_text "$loc" "$center" ;;
-      application/json) has jq && jq -C . "$loc" 2> /dev/null || preview_text "$loc" "$center" ;;
-      *) file --brief --dereference -- "$loc" ;;
-    esac
-  }
-
-  parse_arg() {
-    local in="$1" file="$1" center=0
-    if [[ ! -r $file ]]; then
-      [[ $file =~ ^(.+):([0-9]+)\ *$ ]] && [[ -r ${BASH_REMATCH[1]} ]] && {
-        file="${BASH_REMATCH[1]}"
-        center="${BASH_REMATCH[2]}"
-      }
-    fi
-    printf '%s\n%s\n' "${file/#\~\//$HOME/}" "$center"
-  }
 
   [[ $# -ge 1 ]] || {
     printf 'usage: fzf-tools preview PATH[:LINE]\n'
@@ -136,55 +133,55 @@ cmd_preview() {
   }
   preview_file "$file" "$center"
 }
+_git() { "$GIT" "$@"; }
+_check_repo() { _git rev-parse --git-dir &> /dev/null || die "Not a git repository"; }
+_pager() { has delta && printf 'delta --paging=never' || has bat && printf 'bat --style=plain --color=always --paging=never' || printf 'less -R'; }
+_fzf_git() {
+  local -a opts=(--ansi --cycle --reverse --bind='?:toggle-preview' --bind='alt-w:toggle-preview-wrap')
+  [[ ${FZF} == sk ]] && opts+=(--no-hscroll) || opts+=(--no-scrollbar)
+  "$FZF" "${opts[@]}" "$@"
+}
+git_add() {
+  _check_repo
+  local pager=$(_pager) files
+  files=$(_git diff --name-only --diff-filter=ACDMRTUXB "$@" | _fzf_git -m --header='Tab:select Enter:add' --preview="git diff --color=always {}|${pager}")
+  [[ -z ${files} ]] && return 0
+  local -a arr
+  mapfile -t arr <<< "$files"
+  _git add -- "${arr[@]}"
+}
+git_log() {
+  _check_repo
+  local pager=$(_pager) format='%C(auto)%h%d %s %C(black)%C(bold)%cr%Creset'
+  _git log --color=always --graph --format="$format" "$@" | _fzf_git --header='Enter:show Ctrl-Y:copy-hash' --preview="git show --color=always {1}|${pager}"
+}
+git_status() {
+  _check_repo
+  local pager=$(_pager) sel
+  sel=$(_git status --short --untracked-files=all | _fzf_git -m --header='Tab:select Enter:add' --preview="git diff --color=always {2}|${pager}") || return 0
+  [[ -z ${sel} ]] && return 0
+  local -a arr
+  mapfile -t arr <<< "$sel"
+  arr=("${arr[@]#???}")
+  arr=("${arr[@]##* -> }")
+  _git add -- "${arr[@]//\"/}"
+}
+git_branch() {
+  _check_repo
+  local branch=$(_git branch --all --color=always --sort=-committerdate "$@" | grep -v HEAD | _fzf_git --header='Enter:checkout' --preview='git log --oneline --graph --color=always {1}' | sed -E 's/\x1b\[[0-9;]*m//g; s/^[* ]*//' | awk '{print $1}')
+  [[ -z ${branch} ]] && return 0
+  _git checkout "${branch#remotes/origin/}"
+}
+git_stash() {
+  _check_repo
+  local pager=$(_pager) stash
+  stash=$(_git stash list | _fzf_git --header='Enter:apply' --preview="git stash show -p {1}|${pager}" | cut -d: -f1)
+  [[ -z ${stash} ]] && return 0
+  _git stash apply "$stash"
+}
 cmd_git() {
   for g in gix git; do has "$g" && GIT="$g" && break; done
-  [[ -z ${GIT:-} ]] && die "No git/gix found"
-  _git() { "$GIT" "$@"; }
-  _check_repo() { _git rev-parse --git-dir &> /dev/null || die "Not a git repository"; }
-  _pager() { has delta && printf 'delta --paging=never' || has bat && printf 'bat --style=plain --color=always --paging=never' || printf 'less -R'; }
-  _fzf_git() {
-    local -a opts=(--ansi --cycle --reverse --bind='?:toggle-preview' --bind='alt-w:toggle-preview-wrap')
-    [[ ${FZF} == sk ]] && opts+=(--no-hscroll) || opts+=(--no-scrollbar)
-    "$FZF" "${opts[@]}" "$@"
-  }
-  git_add() {
-    _check_repo
-    local pager=$(_pager) files
-    files=$(_git diff --name-only --diff-filter=ACDMRTUXB "$@" | _fzf_git -m --header='Tab:select Enter:add' --preview="git diff --color=always {}|${pager}")
-    [[ -z ${files} ]] && return 0
-    local -a arr
-    mapfile -t arr <<< "$files"
-    _git add -- "${arr[@]}"
-  }
-  git_log() {
-    _check_repo
-    local pager=$(_pager) format='%C(auto)%h%d %s %C(black)%C(bold)%cr%Creset'
-    _git log --color=always --graph --format="$format" "$@" | _fzf_git --header='Enter:show Ctrl-Y:copy-hash' --preview="git show --color=always {1}|${pager}"
-  }
-  git_status() {
-    _check_repo
-    local pager=$(_pager) sel
-    sel=$(_git status --short --untracked-files=all | _fzf_git -m --header='Tab:select Enter:add' --preview="git diff --color=always {2}|${pager}") || return 0
-    [[ -z ${sel} ]] && return 0
-    local -a arr
-    mapfile -t arr <<< "$sel"
-    arr=("${arr[@]#???}")
-    arr=("${arr[@]##* -> }")
-    _git add -- "${arr[@]//\"/}"
-  }
-  git_branch() {
-    _check_repo
-    local branch=$(_git branch --all --color=always --sort=-committerdate "$@" | grep -v HEAD | _fzf_git --header='Enter:checkout' --preview='git log --oneline --graph --color=always {1}' | sed -E 's/\x1b\[[0-9;]*m//g; s/^[* ]*//' | awk '{print $1}')
-    [[ -z ${branch} ]] && return 0
-    _git checkout "${branch#remotes/origin/}"
-  }
-  git_stash() {
-    _check_repo
-    local pager=$(_pager) stash
-    stash=$(_git stash list | _fzf_git --header='Enter:apply' --preview="git stash show -p {1}|${pager}" | cut -d: -f1)
-    [[ -z ${stash} ]] && return 0
-    _git stash apply "$stash"
-  }
+  [[ -n $GIT ]] || die "No git/gix found"
   local subcmd="${1:-}"
   shift || :
   case "$subcmd" in
@@ -208,7 +205,13 @@ cmd_man() {
   local PREVIEW='man {1}'
   man -k . | "$FZF" --prompt='manual: ' --header='enter:open' --delimiter=' ' --with-nth='1,2' --preview="$PREVIEW" --bind="enter:become:$PREVIEW"
 }
+init() {
+  for f in sk fzf; do has "$f" && FZF="$f" && break; done
+  [[ -n $FZF ]] || die "No fuzzy finder (fzf/sk) found"
+}
 main() {
+  SHELL=/usr/bin/bash
+  init
   local cmd="${1:-}"
   shift || :
   case "$cmd" in
