@@ -22,13 +22,18 @@ has() { command -v "$1" > /dev/null; }
 optimize_worker() {
   local f
   for f in "$@"; do
-
-    local ext="${f##*.}" base="${f%.*}" sz_orig sz_new
+    local ext="${f##*.}" name="${f##*/}" dir=. tmp sz_orig sz_new
     [[ -f "$f" ]] || continue
+    if [[ $f == */* ]]; then
+      dir="${f%/*}"
+      dir="${dir:-/}"
+    fi
+    # All tools write to a temp file next to the original; it replaces the original only if smaller
+    tmp="${dir}/.${name%.*}.opt.${ext}"
     sz_orig=$(stat -c%s "$f")
     # Backup logic
     if ((BACKUP)); then
-      mkdir -p "$BACKUP_DIR/${f%/*}"
+      mkdir -p "$BACKUP_DIR/$dir"
       cp -a "$f" "$BACKUP_DIR/$f"
     fi
     # Processing
@@ -38,35 +43,40 @@ optimize_worker() {
     fi
     case "${ext,,}" in
       jpg | jpeg)
+        cp -a "$f" "$tmp"
         if ((LOSSLESS)); then
-          has jpegoptim && jpegoptim -q -s "$f"
-        else has jpegoptim && jpegoptim -q -m"$QUAL" -s "$f"; fi
+          has jpegoptim && jpegoptim -q -s "$tmp"
+        else has jpegoptim && jpegoptim -q -m"$QUAL" -s "$tmp"; fi
         ;;
       png)
+        cp -a "$f" "$tmp"
         if ((LOSSLESS)); then
-          has oxipng && oxipng -q -o4 --strip safe "$f"
-        else has pngquant && pngquant --force --skip-if-larger --quality "0-$QUAL" --ext .png "$f"; fi
+          has oxipng && oxipng -q -o4 --strip safe "$tmp"
+        else has pngquant && pngquant --force --skip-if-larger --quality "0-$QUAL" --ext .png "$tmp"; fi
         ;;
       webp)
-        has cwebp && cwebp -q "$QUAL" -m 6 -mt "${LOSSLESS:+-lossless}" "$f" -o "$f.tmp" && mv -f "$f.tmp" "$f"
+        local w_opts=(-q "$QUAL" -m 6 -mt)
+        ((LOSSLESS)) && w_opts+=(-lossless)
+        has cwebp && cwebp "${w_opts[@]}" "$f" -o "$tmp"
         ;;
       mp4 | mkv | mov)
         local v_opts=(-c:v "$VCODEC" -crf "$VCRF" -preset 6 -c:a copy)
         [[ $VCODEC == "libsvtav1" ]] && v_opts+=(-svtav1-params "tune=0")
-        has ffmpeg && ffmpeg -y -i "$f" "${v_opts[@]}" "$base.opt.mkv" < /dev/null > /dev/null 2>&1
-        [[ -f "$base.opt.mkv" ]] && mv "$base.opt.mkv" "$f"
+        has ffmpeg && ffmpeg -y -i "$f" "${v_opts[@]}" "$tmp" < /dev/null > /dev/null 2>&1
         ;;
     esac
-    sz_new=$(stat -c%s "$f")
+    sz_new=$(stat -c%s "$tmp" 2> /dev/null || echo "$sz_orig")
     if ((sz_new >= sz_orig)); then
-      # Revert if optimization failed to save space (images only)
-      [[ $ext =~ ^(jpg|jpeg|png|webp)$ ]] && { cp -a "$BACKUP_DIR/$f" "$f" 2> /dev/null || true; }
+      rm -f "$tmp"
       echo "  $f: Skipped (larger/same)"
     else
+      # Timestamps come from the original, not from a backup
+      ((MTIME)) && touch -r "$f" "$tmp"
+      mv -f "$tmp" "$f"
       local pct=$((100 - (sz_new * 100 / sz_orig)))
-      printf "  %b%s%b: -%s%% (%s -> %s)\n" "$G" "$f" "$X" "$pct" "$(numfmt --to=iec $sz_orig)" "$(numfmt --to=iec $sz_new)"
+      printf "  %b%s%b: -%s%% (%s -> %s)
+" "$G" "$f" "$X" "$pct" "$(numfmt --to=iec $sz_orig)" "$(numfmt --to=iec $sz_new)"
     fi
-    ((MTIME)) && touch -r "${BACKUP_DIR}/$f" "$f" 2> /dev/null || true
   done
 }
 export -f optimize_worker has
