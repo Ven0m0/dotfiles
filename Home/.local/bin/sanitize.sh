@@ -1,26 +1,22 @@
 #!/usr/bin/env bash
+# sanitize.sh - File sanitization utilities (whitespace fixes, filename cleanup)
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
 shopt -s nullglob globstar dotglob
 IFS=$'\n\t'
 export LC_ALL=C
-# s=${BASH_SOURCE[0]}; [[ $s != /* ]] && s=$PWD/$s; cd -P -- "${s%/*}"
 
-# Helper functions and constants
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &> /dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
+
 readonly BLD=$'\e[1m' GRN=$'\e[32m' RED=$'\e[31m' YLW=$'\e[33m' DEF=$'\e[0m'
 export BLD GRN RED YLW DEF
-
-has() { command -v -- "$1" &> /dev/null; }
-export -f has
-
-die() {
-  printf '%bERROR:%b %s\n' "${BLD}${RED}" "$DEF" "$*" >&2
-  exit 1
-}
-log() { printf '%b==>%b %s\n' "${BLD}" "$DEF" "$*"; }
 ok() { printf '%b✓%b %s\n' "${GRN}" "$DEF" "$*"; }
-err() { printf '%b✗%b %s\n' "${RED}" "$DEF" "$*"; }
-export -f log ok err
+fail() { printf '%b✗%b %s\n' "${RED}" "$DEF" "$*"; }
+export -f has ok fail
 
 # Worker function for parallel execution
 _sanitize_worker() {
@@ -31,7 +27,7 @@ _sanitize_worker() {
 
   # Local output helpers to buffer output
   _ok() { out_buffer+="$(ok "$@")"$'\n'; }
-  _err() { out_buffer+="$(err "$@")"$'\n'; }
+  _fail() { out_buffer+="$(fail "$@")"$'\n'; }
 
   for f in "$@"; do
     [[ -f $f ]] || continue
@@ -73,7 +69,7 @@ _sanitize_worker() {
       }
     }
     [[ ${#file_issues[@]} -gt 0 ]] && {
-      [[ $CHECK -eq 1 ]] && _err "$f: ${file_issues[*]}" || _ok "$f (fixed:  ${file_issues[*]})"
+      [[ $CHECK -eq 1 ]] && _fail "$f: ${file_issues[*]}" || _ok "$f (fixed:  ${file_issues[*]})"
       printf "%s" "$out_buffer"
     }
   done
@@ -209,7 +205,7 @@ cmd_filenames() {
       if [[ $dry -eq 1 ]]; then
         printf '%bRENAME%b %s → %s\n' "${YLW}" "${DEF}" "$src" "$dest"
       else
-        [[ -e $dest ]] && err "Conflict: $dest exists.  Skipping $src" || {
+        [[ -e $dest ]] && fail "Conflict: $dest exists.  Skipping $src" || {
           mv -n -- "$src" "$dest" && ok "$src → $dest"
         }
       fi
