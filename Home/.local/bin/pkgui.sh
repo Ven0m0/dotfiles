@@ -1,50 +1,53 @@
 #!/usr/bin/env bash
+# pkgui - unified Arch package manager TUI (pacman/paru/yay + fzf/sk)
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
 shopt -s nullglob globstar
-export LC_ALL=C
 IFS=$'\n\t'
 
-# --- Init ---
-s=${BASH_SOURCE[0]}
-[[ $s != /* ]] && s=$PWD/$s
-cd -P -- "${s%/*}"
-has() { command -v -- "$1" &> /dev/null; }
-[[ -n ${SUDO_USER:-} ]] && HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
-export HOME SHELL="$(command -v bash)"
-readonly R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' B=$'\e[34m' C=$'\e[36m' M=$'\e[35m' BD=$'\e[1m' D=$'\e[0m' UL=$'\e[4m' IT=$'\e[3m'
-readonly CFG="${XDG_CONFIG_HOME:-$HOME/.config}/pkgui" CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/pkgui"
-readonly HIST="${PKGUI_HISTORY:-$CACHE/history}" PKGLIST="${PKGUI_PKGLIST:-$CFG/packagelist}"
-readonly FILE_NATIVE="$CFG/native.txt" FILE_AUR="$CFG/aur.txt"
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
+
+readonly Y=$'\e[33m' B=$'\e[34m' C=$'\e[36m' BD=$'\e[1m' D=$'\e[0m'
 declare -A _pkgui_cmd_cache _CI _CQ _CL _CLO _CUPD
 _CUPD_TIME=0
-mkdir -p "$CFG" "$CACHE" "${HIST%/*}"
 
-# --- Helpers ---
+# Memoized command lookup (exported functions and hot paths call it repeatedly).
 _pkgui_has() {
   [[ -n ${_pkgui_cmd_cache[$1]:-} ]] && return "${_pkgui_cmd_cache[$1]}"
   command -v "$1" &> /dev/null && _pkgui_cmd_cache["$1"]=0 || _pkgui_cmd_cache["$1"]=1
   return "${_pkgui_cmd_cache[$1]}"
 }
-_pkgui_die() {
-  printf '%b[ERR]%b %s\n' "$R" "$D" "$*" >&2
-  exit 1
-}
-_pkgui_msg() { printf '%b%s%b\n' "$G" "$*" "$D"; }
-_pkgui_warn() { printf '%b[WARN]%b %s\n' "$Y" "$D" "$*" >&2; }
 
-# --- Package Manager Detection ---
-_old_ifs="$IFS"
-IFS=' '
-for p in ${PARUZ:-paru yay pacman}; do _pkgui_has "$p" && PAC="$p" && break; done
-[[ -z ${PAC:-} ]] && _pkgui_die "No pkg mgr (pacman/paru/yay)"
-for f in ${FINDER:-sk fzf}; do _pkgui_has "$f" && FND="$f" && break; done
-[[ -z ${FND:-} ]] && _pkgui_die "No fuzzy finder (sk/fzf)"
-IFS="$_old_ifs"
-FZF_THEME="${FZF_THEME:-hl:italic:#FFFF00,hl+:bold:underline:#FF0000,fg:#98A0C5,fg+:bold:#FFFFFF,bg:#13172A,bg+:#0F1222,border:#75A2F7,label:bold:#75A2F7,preview-fg:#C0CAF5,preview-bg:#0F1222,marker:bold:#FF0000,pointer:bold:#FF0000,prompt:bold:#75A2F7,spinner:#FF0000,header:italic:#75A2F7,info:#FFFF00,scrollbar:#75A2F7,separator:#75A2F7,gutter:#13172A}"
+# --- Init ---
+_pkgui_detect() {
+  local IFS=' ' p f
+  for p in ${PARUZ:-paru yay pacman}; do _pkgui_has "$p" && PAC="$p" && break; done
+  [[ -z ${PAC:-} ]] && die "No pkg mgr (pacman/paru/yay)"
+  for f in ${FINDER:-sk fzf}; do _pkgui_has "$f" && FND="$f" && break; done
+  [[ -z ${FND:-} ]] && die "No fuzzy finder (sk/fzf)"
+  FZF_THEME="${FZF_THEME:-hl:italic:#FFFF00,hl+:bold:underline:#FF0000,fg:#98A0C5,fg+:bold:#FFFFFF,bg:#13172A,bg+:#0F1222,border:#75A2F7,label:bold:#75A2F7,preview-fg:#C0CAF5,preview-bg:#0F1222,marker:bold:#FF0000,pointer:bold:#FF0000,prompt:bold:#75A2F7,spinner:#FF0000,header:italic:#75A2F7,info:#FFFF00,scrollbar:#75A2F7,separator:#75A2F7,gutter:#13172A}"
+}
+_pkgui_init() {
+  local s=${BASH_SOURCE[0]}
+  [[ $s != /* ]] && s=$PWD/$s
+  cd -P -- "${s%/*}"
+  export LC_ALL=C
+  [[ -n ${SUDO_USER:-} ]] && HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+  export HOME SHELL="$(command -v bash)"
+  # Paths derive from HOME, so they are fixed here rather than at load time.
+  readonly CFG="${XDG_CONFIG_HOME:-$HOME/.config}/pkgui" CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/pkgui"
+  readonly HIST="${PKGUI_HISTORY:-$CACHE/history}" PKGLIST="${PKGUI_PKGLIST:-$CFG/packagelist}"
+  readonly FILE_NATIVE="$CFG/native.txt" FILE_AUR="$CFG/aur.txt"
+  mkdir -p "$CFG" "$CACHE" "${HIST%/*}"
+  _pkgui_detect
+}
 
 _pkgui_ver() { printf '%b%s%b v5.3.0 - Unified Arch Package Manager TUI\n' "$BD" "${0##*/}" "$D"; }
-_pkgui_help() {
+usage() {
   cat << 'EOF'
 USAGE:  pkgui [CMD|FLAG] [ARGS]
 FLAGS:  -s TERM (search) -S TERM (install) -l (list) -R (remove) -u (update) -i (info) -h (help) -v (version)
@@ -133,28 +136,9 @@ _pkgui_prev_pkg() {
 }
 
 # --- AUR RPC Search Integration ---
-_pkgui_search_aur_rpc() {
-  _pkgui_has curl || _pkgui_die "curl required for AUR search"
-  _pkgui_has jq || _pkgui_die "jq required for AUR search"
-  local query=${1:-}
-  [[ -z $query ]] && {
-    read -rp "AUR search term: " query
-    [[ -z $query ]] && return 1
-  }
-
-  _pkgui_msg "Searching AUR for '$query'..."
-  local raw preview_fn
-  raw=$(curl -fsSL "https://aur.archlinux.org/rpc/?v=5&type=search&arg=$query" 2> /dev/null)
-
-  local count
-  count=$(jq -r '.resultcount' <<< "$raw")
-  ((count == 0)) && {
-    _pkgui_warn "No results for '$query'"
-    return 1
-  }
-
-  # Optimization: Batch fetch full info for all search results (avoids N curls in preview)
-  local cache_dir="$CACHE/aur_rpc"
+# Batch fetch full info for all search results into the preview cache (avoids N curls in preview).
+_pkgui_aur_cache() {
+  local raw=$1 cache_dir="$CACHE/aur_rpc" i n
   mkdir -p "$cache_dir"
   local -a names
   mapfile -t names < <(jq -r '.results[].Name' <<< "$raw")
@@ -187,7 +171,9 @@ _pkgui_search_aur_rpc() {
         fi
       done
   done
-
+}
+_pkgui_aur_render() {
+  local raw=$1 count=$2 preview_fn
   preview_fn='
     pkg=$(cut -f1 <<<{})
     cache_dir="$CACHE/aur_rpc"
@@ -219,6 +205,26 @@ _pkgui_search_aur_rpc() {
   [[ -z $selected ]] && return 0
   printf '%s\n' "$selected"
 }
+_pkgui_search_aur_rpc() {
+  _pkgui_has curl || die "curl required for AUR search"
+  _pkgui_has jq || die "jq required for AUR search"
+  local query=${1:-}
+  [[ -z $query ]] && {
+    read -rp "AUR search term: " query
+    [[ -z $query ]] && return 1
+  }
+
+  log "Searching AUR for '$query'..."
+  local raw count
+  raw=$(curl -fsSL "https://aur.archlinux.org/rpc/?v=5&type=search&arg=$query" 2> /dev/null)
+  count=$(jq -r '.resultcount' <<< "$raw")
+  ((count == 0)) && {
+    warn "No results for '$query'"
+    return 1
+  }
+  _pkgui_aur_cache "$raw"
+  _pkgui_aur_render "$raw" "$count"
+}
 
 # --- Search & Local ---
 _pkgui_search() {
@@ -236,7 +242,7 @@ _pkgui_local() {
 _pkgui_browse_aur() {
   export -f _pkgui_prev_pkg _pkgui_fzf
   export PAC FND FZF_THEME HIST
-  _pkgui_msg "Loading AUR..."
+  log "Loading AUR..."
   "$PAC" -Slq 2> /dev/null | _pkgui_fzf -m -h $'Ctrl-i:install Ctrl-p: PKGBUILD' -l '[AUR]' -p "bash -c '_pkgui_prev_pkg {} aur'" -b "ctrl-i:execute($PAC -S {} </dev/tty >/dev/tty 2>&1)+abort" -b "ctrl-p:execute(curl -fsSL 'https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h={}' | less)+abort"
 }
 
@@ -248,7 +254,7 @@ _pkgui_orphans() {
   local count=${#orphans[@]}
 
   if ((count == 0)); then
-    _pkgui_msg "No orphaned packages found!"
+    log "No orphaned packages found!"
     return 0
   fi
 
@@ -267,9 +273,9 @@ _pkgui_orphans() {
       done
       ;;
     auto)
-      _pkgui_msg "Auto-removing $count orphans..."
+      log "Auto-removing $count orphans..."
       [[ $PAC == pacman ]] && sudo pacman -Rns --noconfirm --nosave "${orphans[@]}" || "$PAC" -Rns --noconfirm --nosave "${orphans[@]}"
-      _pkgui_msg "Complete!"
+      log "Complete!"
       ;;
     interactive)
       export -f _pkgui_infoq _pkgui_fzf
@@ -324,7 +330,7 @@ _pkgui_upd_check() {
     aur=${_CUPD[aur]:-0}
     flat=${_CUPD[flat]:-0}
   else
-    _pkgui_msg "Checking updates... "
+    log "Checking updates... "
     pac=$(checkupdates 2> /dev/null | wc -l)
     [[ $PAC != pacman ]] && aur=$("$PAC" -Qua 2> /dev/null | wc -l)
     _pkgui_has flatpak && flat=$(flatpak remote-ls --updates 2> /dev/null | wc -l)
@@ -333,7 +339,7 @@ _pkgui_upd_check() {
     _CUPD[flat]=$flat
     _CUPD_TIME=$now
     # Optimization: Save persistent cache
-    echo "$now $pac $aur $flat" > "$cache_file" || _pkgui_warn "Failed to save update cache to $cache_file"
+    echo "$now $pac $aur $flat" > "$cache_file" || warn "Failed to save update cache to $cache_file"
   fi
   printf '\n%bUpdate Summary:%b\nPacman: %b%d%b\n' "$BD" "$D" "$C" "$pac" "$D"
   ((aur > 0)) && printf 'AUR:      %b%d%b\n' "$C" "$aur" "$D"
@@ -341,21 +347,21 @@ _pkgui_upd_check() {
   printf '\n'
 }
 _pkgui_upd_full() {
-  _pkgui_msg "Full update..."
+  log "Full update..."
   [[ $PAC == pacman ]] && sudo pacman -Syu || "$PAC" -Syu
   _pkgui_has flatpak && {
-    _pkgui_msg "Flatpak... "
+    log "Flatpak... "
     flatpak update -y --noninteractive
     sudo flatpak update -y --noninteractive &> /dev/null || :
   }
-  _pkgui_msg "Complete!"
+  log "Complete!"
 }
 _pkgui_upd_flat() {
   _pkgui_has flatpak || {
-    _pkgui_warn "Flatpak not installed"
+    warn "Flatpak not installed"
     return 1
   }
-  _pkgui_msg "Flatpak..."
+  log "Flatpak..."
   flatpak update -y --noninteractive
   sudo flatpak update -y --noninteractive
 }
@@ -363,16 +369,16 @@ _pkgui_upd_flat() {
 # --- System ---
 _pkgui_mirrors() {
   if _pkgui_has reflector; then
-    _pkgui_msg "Reflector... "
+    log "Reflector... "
     sudo reflector --verbose --protocol https --age 6 --sort rate --save /etc/pacman.d/mirrorlist
     sudo pacman -Syy
   elif _pkgui_has pacman-mirrors; then
-    _pkgui_msg "pacman-mirrors..."
+    log "pacman-mirrors..."
     sudo pacman-mirrors -f 0 && sudo pacman -Syy
-  else _pkgui_warn "Install reflector"; fi
+  else warn "Install reflector"; fi
 }
 _pkgui_clean() {
-  _pkgui_msg "Cleaning..."
+  log "Cleaning..."
   [[ $PAC == pacman ]] && sudo pacman -Sc || "$PAC" -Sc
   _pkgui_has paccache && sudo paccache -rk2
   [[ -d $HOME/.cache/yay ]] && paccache -rk1 --cachedir "$HOME/.cache/yay" &> /dev/null
@@ -380,10 +386,10 @@ _pkgui_clean() {
 }
 _pkgui_fw() {
   _pkgui_has fwupdmgr || {
-    _pkgui_warn "Install fwupd"
+    warn "Install fwupd"
     return 1
   }
-  _pkgui_msg "Firmware... "
+  log "Firmware... "
   fwupdmgr refresh --force &> /dev/null
   if fwupdmgr get-updates 2> /dev/null | grep -qE 'No updatable|No updates'; then
     echo "None"
@@ -394,13 +400,13 @@ _pkgui_fw() {
   fi
 }
 _pkgui_svc() {
-  _pkgui_msg "Failed services..."
+  log "Failed services..."
   local f
   f=$(systemctl --failed --no-pager --no-legend | wc -l)
   ((f > 0)) && systemctl --failed --no-pager || echo "None"
 }
 _pkgui_maint() {
-  _pkgui_msg "Maintenance scan..."
+  log "Maintenance scan..."
   printf '\n%b=== Orphans ===%b\n' "$BD" "$D"
   "$PAC" -Qdttq 2> /dev/null | wc -l | xargs printf '%d\n'
   printf '\n%b=== Optional ===%b\n' "$BD" "$D"
@@ -416,7 +422,7 @@ _pkgui_maint() {
 _pkgui_gen_lists() {
   local d="$CFG/lists"
   mkdir -p "$d"
-  _pkgui_msg "Generating..."
+  log "Generating..."
   pacman -Qeq > "$d/explicit.txt"
   pacman -Qdq > "$d/deps.txt"
   pacman -Qnq > "$d/native.txt"
@@ -425,53 +431,53 @@ _pkgui_gen_lists() {
   expac -H M '%m %n' | sort -h > "$d/by-size.txt"
   expac --timefmt='%Y-%m-%d %T' '%l %n' | sort > "$d/by-install.txt"
   _pkgui_has flatpak && flatpak list > "$d/flatpak.txt"
-  _pkgui_msg "Done:  $d"
+  log "Done:  $d"
   find "$d" -name '*.txt' -printf '%p %s\n'
 }
 _pkgui_backup() {
   local b="$PKGLIST.$(date +%Y%m%d-%H%M%S)"
   pacman -Qeq > "$b"
-  _pkgui_msg "Backup: $b"
+  log "Backup: $b"
 }
 _pkgui_restore() {
   export -f _pkgui_fzf
   export FND FZF_THEME HIST
   local b
   compgen -G "$PKGLIST.*" > /dev/null || {
-    _pkgui_warn "No backups"
+    warn "No backups"
     return 1
   }
   b=$(find "${PKGLIST%/*}" -maxdepth 1 -name "${PKGLIST##*/}.*" -printf '%T@ %p\0' | sort -zrn | cut -zd' ' -f2- | tr '\0' '\n' | _pkgui_fzf -h "Backup" -p "cat {}")
   [[ -z $b ]] && return
-  _pkgui_msg "Restoring:  $b"
+  log "Restoring:  $b"
   [[ $PAC == pacman ]] && xargs -a "$b" sudo pacman -S --needed || xargs -a "$b" "$PAC" -S --needed
 }
 _pkgui_sync_list() {
-  _pkgui_msg "Syncing... "
+  log "Syncing... "
   pacman -Qeq | sort > "$PKGLIST"
-  _pkgui_msg "Synced: $PKGLIST"
+  log "Synced: $PKGLIST"
 }
 _pkgui_export() {
-  _pkgui_msg "Exporting native... "
+  log "Exporting native... "
   pacman -Qqne > "$FILE_NATIVE"
-  _pkgui_msg "Native: $FILE_NATIVE ($(wc -l < "$FILE_NATIVE"))"
-  _pkgui_msg "Exporting AUR..."
+  log "Native: $FILE_NATIVE ($(wc -l < "$FILE_NATIVE"))"
+  log "Exporting AUR..."
   pacman -Qqme > "$FILE_AUR"
-  _pkgui_msg "AUR: $FILE_AUR ($(wc -l < "$FILE_AUR"))"
+  log "AUR: $FILE_AUR ($(wc -l < "$FILE_AUR"))"
   printf '\n%bExport:%b\nNative:  %s\nAUR: %s\n' "$BD" "$D" "$FILE_NATIVE" "$FILE_AUR"
 }
 _pkgui_import() {
   [[ -s $FILE_NATIVE ]] && {
-    _pkgui_msg "Importing native..."
-    sudo pacman -S --needed - < "$FILE_NATIVE" || _pkgui_warn "Issues"
-  } || _pkgui_warn "Skip native"
+    log "Importing native..."
+    sudo pacman -S --needed - < "$FILE_NATIVE" || warn "Issues"
+  } || warn "Skip native"
   if [[ -s $FILE_AUR ]]; then
-    [[ $PAC == pacman ]] && _pkgui_warn "AUR needs paru/yay" || {
-      _pkgui_msg "Importing AUR..."
-      "$PAC" -S --needed - < "$FILE_AUR" || _pkgui_warn "Issues"
+    [[ $PAC == pacman ]] && warn "AUR needs paru/yay" || {
+      log "Importing AUR..."
+      "$PAC" -S --needed - < "$FILE_AUR" || warn "Issues"
     }
-  else _pkgui_warn "Skip AUR"; fi
-  _pkgui_msg "Complete!"
+  else warn "Skip AUR"; fi
+  log "Complete!"
 }
 _pkgui_info_sys() {
   local now total=0 explicit=0 deps=0 orphans=0 foreign=0 flatpak_count=0
@@ -502,7 +508,7 @@ _pkgui_info_sys() {
 }
 _pkgui_notify() {
   _pkgui_has notify-send || {
-    _pkgui_warn "Install libnotify"
+    warn "Install libnotify"
     return 1
   }
   local pac aur=0
@@ -510,63 +516,13 @@ _pkgui_notify() {
   [[ $PAC != pacman ]] && aur=$("$PAC" -Qua 2> /dev/null | wc -l)
   ((pac > 0 || aur > 0)) && {
     notify-send "pkgui:  Updates" "Pacman: $pac, AUR: $aur" --icon=dialog-information
-    _pkgui_msg "Notified:  Pacman=$pac, AUR=$aur"
-  } || _pkgui_msg "Up to date"
+    log "Notified:  Pacman=$pac, AUR=$aur"
+  } || log "Up to date"
 }
 
-# --- Main ---
-main() {
-  [[ $EUID -eq 0 ]] && _pkgui_die "Do not run as root.  Sudo will be requested when needed."
-
-  case "${1:-}" in
-    -s)
-      shift
-      _pkgui_search "$@"
-      ;;
-    -S)
-      shift
-      _pkgui_search "$@" | _pkgui_inst
-      ;;
-    -l) _pkgui_local ;;
-    -R) _pkgui_local | _pkgui_rm ;;
-    -u) _pkgui_upd_full ;;
-    -i) _pkgui_info_sys ;;
-    -v | --version)
-      _pkgui_ver
-      exit 0
-      ;;
-    -h | --help)
-      _pkgui_help
-      exit 0
-      ;;
-    orphan)
-      shift
-      case "${1:-interactive}" in
-        -l | --list) _pkgui_orphans list ;;
-        -a | --auto) _pkgui_orphans auto ;;
-        -h | --help)
-          cat << 'EOF'
-pkgui orphan - Manage orphaned packages
-
-Usage:  pkgui orphan [OPTIONS]
-  -l, --list    List orphans without removal prompt
-  -a, --auto    Auto-remove all orphans (no confirmation)
-  (default)     Interactive fuzzy finder
-EOF
-          ;;
-        *) _pkgui_orphans interactive ;;
-      esac
-      ;;
-    *) ;;
-  esac
-  [[ $# -eq 0 ]] && _pkgui_menu
-}
-
-_pkgui_menu() {
-  local choice
-  while :; do
-    choice=$(
-      cat << 'MENU' | "$FND" --prompt='Action:  ' --height=40 --header="pkgui v5.3"
+# --- Menu ---
+_pkgui_menu_items() {
+  cat << 'MENU'
 s - Search packages
 S - Search & install
 l - List local
@@ -594,39 +550,88 @@ n - Desktop notify
 h - Help
 v - Version
 MENU
-    ) || return 0
-    case "${choice%% *}" in
-      s) _pkgui_search ;;
-      S) _pkgui_search | _pkgui_inst ;;
-      l) _pkgui_local ;;
-      R) _pkgui_local | _pkgui_rm ;;
-      A) _pkgui_orphans interactive ;;
-      O) _pkgui_opt_deps | _pkgui_rm ;;
-      U) _pkgui_upd_check ;;
-      u) _pkgui_upd_full ;;
-      F) _pkgui_upd_flat ;;
-      b) _pkgui_browse_aur ;;
-      a) _pkgui_search_aur_rpc | _pkgui_inst ;;
-      M) _pkgui_maint ;;
-      C) _pkgui_clean ;;
-      m) _pkgui_mirrors ;;
-      f) _pkgui_fw ;;
-      k) _pkgui_svc ;;
-      P) _pkgui_gen_lists ;;
-      B) _pkgui_backup ;;
-      T) _pkgui_restore ;;
-      L) _pkgui_sync_list ;;
-      X) _pkgui_export ;;
-      I) _pkgui_import ;;
-      i) _pkgui_info_sys ;;
-      n) _pkgui_notify ;;
-      h) _pkgui_help ;;
-      v) _pkgui_ver ;;
-      *) continue ;;
-    esac
+}
+_pkgui_menu_dispatch() {
+  case $1 in
+    s) _pkgui_search ;;
+    S) _pkgui_search | _pkgui_inst ;;
+    l) _pkgui_local ;;
+    R) _pkgui_local | _pkgui_rm ;;
+    A) _pkgui_orphans interactive ;;
+    O) _pkgui_opt_deps | _pkgui_rm ;;
+    U) _pkgui_upd_check ;;
+    u) _pkgui_upd_full ;;
+    F) _pkgui_upd_flat ;;
+    b) _pkgui_browse_aur ;;
+    a) _pkgui_search_aur_rpc | _pkgui_inst ;;
+    M) _pkgui_maint ;;
+    C) _pkgui_clean ;;
+    m) _pkgui_mirrors ;;
+    f) _pkgui_fw ;;
+    k) _pkgui_svc ;;
+    P) _pkgui_gen_lists ;;
+    B) _pkgui_backup ;;
+    T) _pkgui_restore ;;
+    L) _pkgui_sync_list ;;
+    X) _pkgui_export ;;
+    I) _pkgui_import ;;
+    i) _pkgui_info_sys ;;
+    n) _pkgui_notify ;;
+    h) usage ;;
+    v) _pkgui_ver ;;
+    *) ;;
+  esac
+}
+_pkgui_menu() {
+  local choice
+  while :; do
+    # No selection (Esc) gives no line, so read fails and the menu exits.
+    IFS= read -r choice < <("$FND" --prompt='Action:  ' --height=40 --header="pkgui v5.3" < <(_pkgui_menu_items)) || return 0
+    # A failed action returns to the menu instead of exiting the script.
+    _pkgui_menu_dispatch "${choice%% *}" || :
   done
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  main "$@"
-fi
+# --- Main ---
+main() {
+  _pkgui_init
+  [[ $EUID -eq 0 ]] && die "Do not run as root.  Sudo will be requested when needed."
+
+  case "${1:-}" in
+    "") _pkgui_menu ;;
+    -s)
+      shift
+      _pkgui_search "$@"
+      ;;
+    -S)
+      shift
+      _pkgui_search "$@" | _pkgui_inst
+      ;;
+    -l) _pkgui_local ;;
+    -R) _pkgui_local | _pkgui_rm ;;
+    -u) _pkgui_upd_full ;;
+    -i) _pkgui_info_sys ;;
+    -v | --version) _pkgui_ver ;;
+    -h | --help) usage ;;
+    orphan)
+      shift
+      case "${1:-interactive}" in
+        -l | --list) _pkgui_orphans list ;;
+        -a | --auto) _pkgui_orphans auto ;;
+        -h | --help)
+          cat << 'EOF'
+pkgui orphan - Manage orphaned packages
+
+Usage:  pkgui orphan [OPTIONS]
+  -l, --list    List orphans without removal prompt
+  -a, --auto    Auto-remove all orphans (no confirmation)
+  (default)     Interactive fuzzy finder
+EOF
+          ;;
+        *) _pkgui_orphans interactive ;;
+      esac
+      ;;
+    *) ;;
+  esac
+}
+main "$@"
