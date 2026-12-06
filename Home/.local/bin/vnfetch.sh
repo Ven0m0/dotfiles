@@ -67,7 +67,7 @@ mem_pct=$((100 * mem_usd / mem_tot))
 # Format as MiB (integer math is strictly faster than awk float)
 mem_str="$((mem_usd / 1024)) / $((mem_tot / 1024)) MiB (${mc}${mem_pct}%${DEF})"
 # Disk (df is unavoidable but fast enough)
-read -r _ _ d_used d_avail d_pct _ < <(df -Pkh / 2> /dev/null | tail -1)
+IFS=' ' read -r _ _ d_used d_avail d_pct _ < <(df -Pkh / 2> /dev/null | tail -1)
 d_pct_n=${d_pct%\%}
 ((d_pct_n < 75)) && dc="$GRN" || dc="$RED"
 disk_str="$d_used / $d_avail (${dc}${d_pct}${DEF})"
