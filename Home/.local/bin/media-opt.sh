@@ -1,87 +1,13 @@
 #!/usr/bin/env bash
 # media-opt.sh - Optimized Parallel Media Converter
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob globstar
-IFS=$'\n\t'
-export LC_ALL=C
 
-# --- Config & Helpers ---
-: "${JOBS:=$(nproc 2> /dev/null || echo 4)}" "${DRY:=0}" "${BACKUP:=0}" "${MTIME:=1}"
-: "${QUAL:=95}" "${VCRF:=28}" "${VCODEC:=libsvtav1}" "${LOSSLESS:=1}"
-BACKUP_DIR="${HOME}/.cache/media-opt/$(date +%Y%m%d_%H%M%S)"
-B=$'\e[1;34m' G=$'\e[1;32m' R=$'\e[1;31m' Y=$'\e[1;33m' X=$'\e[0m'
-log() { printf "%b[%s]%b %s\n" "$B" "$(date +%T)" "$X" "$*"; }
-warn() { printf "%b[WARN]%b %s\n" "$Y" "$X" "$*" >&2; }
-die() {
-  printf "%b[ERR]%b %s\n" "$R" "$X" "$*" >&2
-  exit 1
-}
-has() { command -v "$1" > /dev/null; }
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &> /dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+# --- end std helpers ---
 
-# --- Worker Function (Exported for xargs) ---
-optimize_worker() {
-  local f
-  for f in "$@"; do
-    local ext="${f##*.}" name="${f##*/}" dir=. tmp sz_orig sz_new
-    [[ -f "$f" ]] || continue
-    if [[ $f == */* ]]; then
-      dir="${f%/*}"
-      dir="${dir:-/}"
-    fi
-    # All tools write to a temp file next to the original; it replaces the original only if smaller
-    tmp="${dir}/.${name%.*}.opt.${ext}"
-    sz_orig=$(stat -c%s "$f")
-    # Backup logic
-    if ((BACKUP)); then
-      mkdir -p "$BACKUP_DIR/$dir"
-      cp -a "$f" "$BACKUP_DIR/$f"
-    fi
-    # Processing
-    if ((DRY)); then
-      echo "[DRY] Processing $f"
-      continue
-    fi
-    case "${ext,,}" in
-      jpg | jpeg)
-        cp -a "$f" "$tmp"
-        if ((LOSSLESS)); then
-          has jpegoptim && jpegoptim -q -s "$tmp"
-        else has jpegoptim && jpegoptim -q -m"$QUAL" -s "$tmp"; fi
-        ;;
-      png)
-        cp -a "$f" "$tmp"
-        if ((LOSSLESS)); then
-          has oxipng && oxipng -q -o4 --strip safe "$tmp"
-        else has pngquant && pngquant --force --skip-if-larger --quality "0-$QUAL" --ext .png "$tmp"; fi
-        ;;
-      webp)
-        local w_opts=(-q "$QUAL" -m 6 -mt)
-        ((LOSSLESS)) && w_opts+=(-lossless)
-        has cwebp && cwebp "${w_opts[@]}" "$f" -o "$tmp"
-        ;;
-      mp4 | mkv | mov)
-        local v_opts=(-c:v "$VCODEC" -crf "$VCRF" -preset 6 -c:a copy)
-        [[ $VCODEC == "libsvtav1" ]] && v_opts+=(-svtav1-params "tune=0")
-        has ffmpeg && ffmpeg -y -i "$f" "${v_opts[@]}" "$tmp" < /dev/null > /dev/null 2>&1
-        ;;
-    esac
-    sz_new=$(stat -c%s "$tmp" 2> /dev/null || echo "$sz_orig")
-    if ((sz_new >= sz_orig)); then
-      rm -f "$tmp"
-      echo "  $f: Skipped (larger/same)"
-    else
-      # Timestamps come from the original, not from a backup
-      ((MTIME)) && touch -r "$f" "$tmp"
-      mv -f "$tmp" "$f"
-      local pct=$((100 - (sz_new * 100 / sz_orig)))
-      printf "  %b%s%b: -%s%% (%s -> %s)
-" "$G" "$f" "$X" "$pct" "$(numfmt --to=iec $sz_orig)" "$(numfmt --to=iec $sz_new)"
-    fi
-  done
-}
-export -f optimize_worker has
-
-# --- Main ---
 usage() {
   cat << EOF
 media-opt.sh - Parallel Media Optimizer
@@ -94,10 +20,87 @@ Options:
   --backup    Enable backups to ~/.cache/media-opt
   --dry-run   Simulate only
 EOF
-  exit 0
+}
+
+# --- Worker functions (exported for xargs) ---
+# Write an optimized copy of $1 to $2; $3 is the file extension. Missing tools leave $2 absent/unchanged.
+optimize_to() {
+  local f="$1" tmp="$2" ext="$3"
+  case "${ext,,}" in
+    jpg | jpeg)
+      cp -a "$f" "$tmp"
+      if ((LOSSLESS)); then
+        has jpegoptim && jpegoptim -q -s "$tmp"
+      else has jpegoptim && jpegoptim -q -m"$QUAL" -s "$tmp"; fi
+      ;;
+    png)
+      cp -a "$f" "$tmp"
+      if ((LOSSLESS)); then
+        has oxipng && oxipng -q -o4 --strip safe "$tmp"
+      else has pngquant && pngquant --force --skip-if-larger --quality "0-$QUAL" --ext .png "$tmp"; fi
+      ;;
+    webp)
+      local w_opts=(-q "$QUAL" -m 6 -mt)
+      ((LOSSLESS)) && w_opts+=(-lossless)
+      has cwebp && cwebp "${w_opts[@]}" "$f" -o "$tmp"
+      ;;
+    mp4 | mkv | mov)
+      local v_opts=(-c:v "$VCODEC" -crf "$VCRF" -preset 6 -c:a copy)
+      [[ $VCODEC == "libsvtav1" ]] && v_opts+=(-svtav1-params "tune=0")
+      has ffmpeg && ffmpeg -y -i "$f" "${v_opts[@]}" "$tmp" < /dev/null > /dev/null 2>&1
+      ;;
+  esac
+  return 0
+}
+
+optimize_file() {
+  local f="$1" ext="${1##*.}" name="${1##*/}" dir=. tmp sz_orig sz_new pct
+  [[ -f $f ]] || return 0
+  if [[ $f == */* ]]; then
+    dir="${f%/*}"
+    dir="${dir:-/}"
+  fi
+  # All tools write to a temp file next to the original; it replaces the original only if smaller
+  tmp="${dir}/.${name%.*}.opt.${ext}"
+  sz_orig=$(stat -c%s "$f")
+  if ((BACKUP)); then
+    mkdir -p "${BACKUP_DIR}/${dir}"
+    cp -a "$f" "${BACKUP_DIR}/${f}"
+  fi
+  if ((DRY)); then
+    echo "[DRY] Processing $f"
+    return 0
+  fi
+  optimize_to "$f" "$tmp" "$ext" || true
+  sz_new=$(stat -c%s "$tmp" 2> /dev/null || echo "$sz_orig")
+  if ((sz_new >= sz_orig)); then
+    rm -f "$tmp"
+    echo "  $f: Skipped (larger/same)"
+  else
+    # Timestamps come from the original, not from a backup
+    ((MTIME)) && touch -r "$f" "$tmp"
+    mv -f "$tmp" "$f"
+    pct=$((100 - (sz_new * 100 / sz_orig)))
+    printf '  %s: -%s%% (%s -> %s)\n' "$f" "$pct" "$(numfmt --to=iec "$sz_orig")" "$(numfmt --to=iec "$sz_new")"
+  fi
+  return 0
+}
+
+optimize_worker() {
+  local f
+  for f in "$@"; do
+    optimize_file "$f"
+  done
 }
 
 main() {
+  shopt -s nullglob globstar
+  IFS=$'\n\t'
+  export LC_ALL=C
+  : "${JOBS:=$(nproc 2> /dev/null || echo 4)}" "${DRY:=0}" "${BACKUP:=0}" "${MTIME:=1}"
+  : "${QUAL:=95}" "${VCRF:=28}" "${VCODEC:=libsvtav1}" "${LOSSLESS:=1}"
+  BACKUP_DIR="${HOME}/.cache/media-opt/$(date +%Y%m%d_%H%M%S)"
+
   local paths=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -129,7 +132,10 @@ main() {
         DRY=1
         shift
         ;;
-      -h | --help) usage ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
       *)
         paths+=("$1")
         shift
@@ -137,6 +143,7 @@ main() {
     esac
   done
   export JOBS DRY BACKUP BACKUP_DIR LOSSLESS QUAL VCRF VCODEC MTIME
+  export -f optimize_worker optimize_file optimize_to has
   ((BACKUP)) && log "Backups enabled: $BACKUP_DIR"
   local search_paths="${paths[*]:-.}"
   log "Scanning $search_paths (Jobs: $JOBS)..."
