@@ -54,7 +54,7 @@ cmd_symclean() {
 cmd_usb() {
   local dev="${1:-}" mountpoint="${2:-/mnt/usb}"
   if [[ -z $dev ]]; then
-    lsblk -o NAME,TRAN,SIZE,FSTYPE,LABEL,MOUNTPOINT | grep 'usb'
+    lsblk -o NAME,TRAN,SIZE,FSTYPE,LABEL,MOUNTPOINT | grep 'usb' || warn "No USB devices found"
     read -rp "Enter device (e.g. sdb1): " dev
   fi
   [[ $dev == /dev/* ]] || dev="/dev/$dev"
@@ -105,11 +105,17 @@ cmd_prsync() {
     }' "$tmp/files"
 
   log "Starting $jobs rsync workers..."
+  local pids=() pid failed=0
   for ((i = 0; i < jobs; i++)); do
-    [[ -f "$tmp/chunk_$i" ]] \
-      && rsync -a --files-from="$tmp/chunk_$i" "$src" "$dst" &
+    if [[ -f "$tmp/chunk_$i" ]]; then
+      rsync -a --files-from="$tmp/chunk_$i" "$src" "$dst" &
+      pids+=("$!")
+    fi
   done
-  wait
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=$((failed + 1))
+  done
+  ((failed == 0)) || die "$failed rsync worker(s) failed"
   log "Parallel sync complete."
 }
 usage() {
