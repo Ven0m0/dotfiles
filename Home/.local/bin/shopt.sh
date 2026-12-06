@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
+# shopt.sh - shell script compiler: concat, preprocess, format, minify
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob globstar
-IFS=$'\n\t'
-export LC_ALL=C
 
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
 has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '%s\n' "$1" >&2
-  exit "${2:-1}"
-}
-readonly GRN=$'\e[32m' DEF=$'\e[0m'
-clog() { printf '%b%s%b\n' "$GRN" "$*" "$DEF" >&2; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
 usage() {
   cat << 'EOF'
@@ -30,80 +26,88 @@ EOF
 
 declare -a files variants=() extensions=() whitelist=()
 recursive=0 format=1 minify=0 strip=0 force=0 compile=0 concat=0 debug=0
-output="" perm="u+x" regex=""
-[[ $# -eq 0 ]] && usage
+output="" perm="u+x" regex="" target=""
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -r | --recursive) recursive=1 ;;
-    -f | --format) format=1 ;;
-    -m | --minify) minify=1 format=1 ;;
-    -s | --strip) strip=1 ;;
-    -c | --compile) compile=1 ;;
-    -C | --concat) concat=1 ;;
-    -d | --debug) debug=1 ;;
-    -o | --output)
-      output="$2"
-      shift
-      ;;
-    -p | --permission)
-      perm="$2"
-      shift
-      ;;
-    -e | --extensions)
-      IFS=',' read -ra extensions <<< "$2"
-      shift
-      ;;
-    -w | --whitelist)
-      IFS=',' read -ra whitelist <<< "$2"
-      shift
-      ;;
-    -x | --regex)
-      regex="$2"
-      shift
-      ;;
-    -V | --variants)
-      IFS=',' read -ra variants <<< "$2"
-      shift
-      ;;
-    -F | --force) force=1 ;;
-    -h | --help) usage ;;
-    -*) die "Unknown option: $1" ;;
-    *) break ;;
-  esac
-  shift
-done
-
-target="${1:?No file/dir specified}"
-[[ ${#extensions[@]} -eq 0 ]] && extensions=(sh bash)
-[[ ${#variants[@]} -eq 0 ]] && variants=(bash)
-
-for cmd in shfmt shellharden shellcheck awk; do
-  has "$cmd" || die "Missing: $cmd"
-done
-if ((compile || concat)); then
-  [[ ! -d $target ]] && die "Compile/concat mode needs directory"
-  files=()
-elif [[ -d $target ]]; then
-  ((recursive == 0)) && die "Use -r for directories"
-  mapfile -d '' files < <(find "$target" -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
-else
-  files=("$target")
-fi
-((${#files[@]} == 0 && ! compile && ! concat)) && {
-  clog "No scripts found"
-  exit 0
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -r | --recursive) recursive=1 ;;
+      -f | --format) format=1 ;;
+      -m | --minify) minify=1 format=1 ;;
+      -s | --strip) strip=1 ;;
+      -c | --compile) compile=1 ;;
+      -C | --concat) concat=1 ;;
+      -d | --debug) debug=1 ;;
+      -o | --output)
+        output="$2"
+        shift
+        ;;
+      -p | --permission)
+        perm="$2"
+        shift
+        ;;
+      -e | --extensions)
+        IFS=',' read -ra extensions <<< "$2"
+        shift
+        ;;
+      -w | --whitelist)
+        IFS=',' read -ra whitelist <<< "$2"
+        shift
+        ;;
+      -x | --regex)
+        regex="$2"
+        shift
+        ;;
+      -V | --variants)
+        IFS=',' read -ra variants <<< "$2"
+        shift
+        ;;
+      -F | --force) force=1 ;;
+      -h | --help) usage ;;
+      -*) die "Unknown option: $1" ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [[ $# -gt 0 ]] || die "No file/dir specified"
+  target="$1"
+  ((${#extensions[@]} > 0)) || extensions=(sh bash)
+  ((${#variants[@]} > 0)) || variants=(bash)
 }
-[[ ${#files[@]} -gt 1 && -n $output && $output != - ]] && ((! compile && ! concat)) && die "Multiple files require -c/--compile"
 
-# AWK script:  strip comments/blank lines, keep shebang
-read -r -d '' AWK_STRIP << 'AWK' || :
+# Check tools and resolve the file list from $target and the mode flags.
+collect_files() {
+  local cmd
+  for cmd in shfmt shellharden shellcheck awk; do
+    has "$cmd" || die "Missing: $cmd"
+  done
+  if ((compile || concat)); then
+    [[ ! -d $target ]] && die "Compile/concat mode needs directory"
+    files=()
+  elif [[ -d $target ]]; then
+    ((recursive == 0)) && die "Use -r for directories"
+    mapfile -d '' files < <(find "$target" -type f \( -name '*.sh' -o -name '*.bash' \) -print0)
+  else
+    files=("$target")
+  fi
+  ((${#files[@]} == 0 && ! compile && ! concat)) && {
+    log "No scripts found"
+    exit 0
+  }
+  [[ ${#files[@]} -gt 1 && -n $output && $output != - ]] && ((! compile && ! concat)) && die "Multiple files require -c/--compile"
+  return 0
+}
+
+# Strip comments/blank lines from stdin, keep shebang
+strip_comments() {
+  awk '
 NR==1 && /^#!/ { print; next }
 !/^#/ { hdr=1 }
 ! hdr { next }
 /^[[:space:]]*#/ { next }
 { gsub(/[[:space:]]+#.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); if(length) print }
-AWK
+'
+}
 
 # Awk-based preprocessor: handles #ifdef SHELL_IS_<VARIANT>
 # Syntax: #ifdef VAR / #ifndef VAR / #else / #endif
@@ -185,7 +189,7 @@ concat_files() {
     fi
     [[ -n $rx && ! $dirpath =~ $rx ]] && continue
 
-    clog "Concat: $dname"
+    log "Concat: $dname"
     local -a excl_args=()
     [[ -f $dirpath/__EXCLUDE_FILES ]] && while IFS= read -r xf; do
       [[ -n $xf ]] && excl_args+=("!" "-path" "$xf")
@@ -209,7 +213,7 @@ optimize() {
     }
   }
   content=$(< "$f")
-  ((strip)) && content=$(awk "$AWK_STRIP" <<< "$content")
+  ((strip)) && content=$(strip_comments <<< "$content")
   # Normalize patterns with sed (combined for efficiency)
   content=$(sed -E '
     s/\|\| true/|| :/g
@@ -233,13 +237,13 @@ optimize() {
   # Apply shellharden + shellcheck
   local tmp
   tmp=$(mktemp)
-  trap 'rm -f "$tmp"' RETURN
   printf '%s' "$content" > "$tmp"
   shellharden --replace "$tmp" &> /dev/null || :
   shellcheck -a -x -s bash -f diff "$tmp" 2> /dev/null | patch -Np1 "$tmp" &> /dev/null || :
   cat "$tmp" > "$out_target"
+  rm -f "$tmp"
   chmod "$perm" "$out_target"
-  clog "✓ $out_target"
+  log "✓ $out_target"
 }
 
 # Compile variants: concat → preprocess → minify
@@ -250,39 +254,33 @@ compile_variants() {
   out_base="${out_base%.bash}"
   local tmp_concat
   tmp_concat=$(mktemp)
-  trap 'rm -f "$tmp_concat"' RETURN
-  clog "Concatenating files from $base"
+  log "Concatenating files from $base"
   concat_files "$base" "$tmp_concat" extensions whitelist "$regex"
   for var in "${variants[@]}"; do
     local VAR="${var^^}" var_lo="${var,,}"
-    clog "Compiling variant: $VAR"
+    log "Compiling variant: $VAR"
     local tmp_proc tmp_mini
     tmp_proc=$(mktemp)
     tmp_mini=$(mktemp)
-    trap 'rm -f "$tmp_proc" "$tmp_mini"' RETURN
     preprocess_shell "$tmp_concat" "$tmp_proc" "SHELL_IS_${VAR}"
     minify_enhanced "$tmp_proc" "$tmp_mini"
     local final="${out_base}.${var_lo}"
     mv "$tmp_mini" "$final"
+    rm -f "$tmp_proc"
     chmod "$perm" "$final"
-    clog "✓ $final"
+    log "✓ $final"
     ((debug)) && {
       cp "$tmp_concat" "${final}.debug"
-      clog "Debug: ${final}.debug"
+      log "Debug: ${final}.debug"
     }
   done
+  rm -f "$tmp_concat"
 }
 
-# Main logic
-if ((compile)); then
-  compile_variants
-elif ((concat)); then
-  [[ -z $output ]] && die "Concat mode requires -o/--output"
-  clog "Concatenating files from $target"
-  concat_files "$target" "$output" extensions whitelist "$regex"
-  clog "✓ $output"
-else
-  declare -a out_files=()
+# Optimize every collected file, then lint-patch the written outputs in one pass
+optimize_all() {
+  local f out_target
+  local -a out_files=()
   for f in "${files[@]}"; do
     optimize "$f"
 
@@ -297,4 +295,24 @@ else
   if ((${#out_files[@]} > 0)); then
     shellcheck -a -x -s bash -f diff "${out_files[@]}" 2> /dev/null | patch -p1 -d / &> /dev/null || :
   fi
-fi
+}
+
+main() {
+  shopt -s nullglob globstar
+  IFS=$'\n\t'
+  export LC_ALL=C
+  [[ $# -eq 0 ]] && usage
+  parse_args "$@"
+  collect_files
+  if ((compile)); then
+    compile_variants
+  elif ((concat)); then
+    [[ -z $output ]] && die "Concat mode requires -o/--output"
+    log "Concatenating files from $target"
+    concat_files "$target" "$output" extensions whitelist "$regex"
+    log "✓ $output"
+  else
+    optimize_all
+  fi
+}
+main "$@"
