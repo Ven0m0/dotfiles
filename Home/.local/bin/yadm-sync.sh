@@ -1,24 +1,19 @@
 #!/usr/bin/env bash
+# yadm-sync.sh - sync dotfiles between ~/ and the repository Home/ tree
 # shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-shopt -s nullglob globstar extglob
-export LC_ALL=C
-IFS=$'\n\t'
-s=${BASH_SOURCE[0]}
-[[ $s != /* ]] && s=$PWD/$s
-cd -P -- "${s%/*}"
-readonly SCRIPT_DIR=$PWD
+
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
 has() { command -v -- "$1" &> /dev/null; }
-die() {
-  printf '%b[ERROR]%b %s\n' '\e[1;31m' '\e[0m' "$*" >&2
-  exit "${2:-1}"
-}
-warn() { printf '%b[WARN]%b %s\n' '\e[1;33m' '\e[0m' "$*" >&2; }
-log() { printf '%b[INFO]%b %s\n' '\e[1;34m' '\e[0m' "$*"; }
-ok() { printf '%b[OK]%b %s\n' '\e[1;32m' '\e[0m' "$*"; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
+ok() { printf '\e[32mOK:\e[0m %s\n' "$*" >&2; }
 readonly BLD=$'\e[1m' BLU=$'\e[34m' DEF=$'\e[0m'
+SCRIPT_DIR=""
 get_repo_dir() {
-  if command -v -- yadm &> /dev/null; then
+  if has yadm; then
     if yadm rev-parse --show-toplevel &> /dev/null; then
       yadm rev-parse --show-toplevel
       return
@@ -35,7 +30,7 @@ get_repo_dir() {
       return
     fi
   fi
-  if command -v -- git &> /dev/null; then
+  if has git; then
     local repo_dir
     if git rev-parse --show-toplevel &> /dev/null; then
       repo_dir="$(git rev-parse --show-toplevel)"
@@ -64,9 +59,7 @@ sync_pull() {
   repo_dir="$(get_repo_dir)"
   home_dir="${repo_dir}/Home"
   [[ -d $home_dir ]] || die "Home/ directory not found: $home_dir"
-  if ! command -v rsync &> /dev/null; then
-    die "rsync required"
-  fi
+  has rsync || die "rsync required"
   log "Syncing FROM repository TO home directory..."
   log "Source: $home_dir/"
   log "Target: $HOME/"
@@ -89,9 +82,7 @@ sync_push() {
   repo_dir="$(get_repo_dir)"
   home_dir="${repo_dir}/Home"
   [[ -d $home_dir ]] || die "Home/ directory not found: $home_dir"
-  if ! command -v rsync &> /dev/null; then
-    die "rsync required"
-  fi
+  has rsync || die "rsync required"
   log "Syncing FROM home directory TO repository..."
   log "Source: $HOME/"
   log "Target: $home_dir/"
@@ -153,9 +144,7 @@ sync_status() {
   repo_dir="$(get_repo_dir)"
   home_dir="${repo_dir}/Home"
   [[ -d $home_dir ]] || die "Home/ directory not found: $home_dir"
-  if ! command -v rsync &> /dev/null; then
-    die "rsync required"
-  fi
+  has rsync || die "rsync required"
   log "Checking differences..."
   if ! rsync -avn --delete --exclude='.git' "${home_dir}/" "${HOME}/" | grep -v '^sending\|^sent\|^total\|^$'; then
     ok "No differences - in sync!"
@@ -166,9 +155,7 @@ sync_diff() {
   repo_dir="$(get_repo_dir)"
   home_dir="${repo_dir}/Home"
   [[ -d $home_dir ]] || die "Home/ directory not found: $home_dir"
-  if ! command -v diff &> /dev/null; then
-    die "diff command not found"
-  fi
+  has diff || die "diff command not found"
   log "Showing detailed differences..."
   while IFS= read -r -d '' file; do
     local rel_path="${file#"${home_dir}"/}"
@@ -183,6 +170,13 @@ sync_diff() {
   done < <(find "$home_dir" -type f -print0 2> /dev/null)
 }
 main() {
+  shopt -s nullglob globstar extglob
+  export LC_ALL=C
+  IFS=$'\n\t'
+  local s=${BASH_SOURCE[0]}
+  [[ $s != /* ]] && s=$PWD/$s
+  cd -P -- "${s%/*}"
+  SCRIPT_DIR=$PWD
   local command="${1:-}" dry_run=0
   shift || :
   while [[ $# -gt 0 ]]; do
