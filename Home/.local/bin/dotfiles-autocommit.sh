@@ -1,33 +1,22 @@
 #!/usr/bin/env bash
-# dotfiles-autocommit.sh — sync $HOME → repo, commit, and push
-# Called by systemd units for periodic, pre-shutdown, and post-boot snapshots.
-# shellcheck enable=all shell=bash
+# dotfiles-autocommit.sh - sync $HOME to the repo, commit, and push (post-boot, periodic, pre-shutdown)
+# shellcheck enable=all shell=bash source-path=SCRIPTDIR
 set -euo pipefail
-export LC_ALL=C
-IFS=$'\n\t'
 
-LABEL="${1:-auto-commit}"
-SYNC_SCRIPT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/yadm-sync.sh"
+# --- std helpers (canonical, identical in every bin script; tests/test_bin_helpers.py) ---
+has() { command -v -- "$1" &> /dev/null; }
+log() { printf '\e[34m::\e[0m %s\n' "$*" >&2; }
+warn() { printf '\e[33mWARN:\e[0m %s\n' "$*" >&2; }
+die() { printf '\e[31mERROR:\e[0m %s\n' "$1" >&2 && exit "${2:-1}"; }
+# --- end std helpers ---
 
-log() {
-  logger -t dotfiles-autocommit "$*"
-  printf '[dotfiles-autocommit] %s\n' "$*"
-}
-warn() {
-  logger -t dotfiles-autocommit "WARN: $*"
-  printf '[dotfiles-autocommit] WARN: %s\n' "$*" >&2
-}
-
-# ── 1. Locate repo ────────────────────────────────────────────────────────────
+# Locate the repo: yadm worktree first, else walk up from this script's deploy location.
 get_repo_dir() {
-  # Try yadm first
-  if command -v yadm &> /dev/null && yadm rev-parse --show-toplevel &> /dev/null 2>&1; then
+  if has yadm && yadm rev-parse --show-toplevel &> /dev/null; then
     yadm rev-parse --show-toplevel
     return
   fi
-  # Fall back: this script lives in <repo>/Home/.local/bin after deployment.
-  # Walk up from its deploy location (e.g., ~/.local/bin) and check parent trees
-  if command -v git &> /dev/null; then
+  if has git; then
     local script_dir candidate d
     script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
     for candidate in "$script_dir" "$script_dir/.." "$script_dir/../.." "$script_dir/../../.."; do
@@ -42,42 +31,57 @@ get_repo_dir() {
   printf '%s\n' ""
 }
 
-REPO_DIR="$(get_repo_dir)"
-if [[ -z $REPO_DIR || ! -d $REPO_DIR/Home ]]; then
-  warn "Cannot determine repo dir; aborting."
-  exit 1
-fi
-
-# ── 2. Reverse-sync live $HOME → Home/ ───────────────────────────────────────
-if [[ -x $SYNC_SCRIPT ]]; then
-  log "Syncing \$HOME → $REPO_DIR/Home/ ..."
-  "$SYNC_SCRIPT" push 2>&1 | logger -t dotfiles-autocommit \
-    || warn "yadm-sync push had errors (non-fatal)"
-else
-  warn "yadm-sync.sh not found at $SYNC_SCRIPT; skipping rsync step."
-fi
-
-# ── 3. Stage and commit ───────────────────────────────────────────────────────
-cd "$REPO_DIR" || exit 1
-git add -u
-
-if git diff --cached --quiet; then
-  log "No changes to commit ($LABEL)."
-  exit 0
-fi
-
-TIMESTAMP="$(date '+%Y-%m-%d %H:%M:%S')"
-HOST="$(hostname -s 2> /dev/null || printf 'unknown')"
-git commit -m "[${LABEL}] ${HOST} ${TIMESTAMP}"
-log "Committed: [${LABEL}] ${HOST} ${TIMESTAMP}"
-
-# ── 4. Push (best-effort; never blocks caller) ────────────────────────────────
-if git remote get-url origin &> /dev/null; then
-  if timeout 30 git push --quiet 2>&1 | logger -t dotfiles-autocommit; then
-    log "Pushed to remote."
+# Reverse-sync live $HOME into <repo>/Home/ via yadm-sync.sh push (non-fatal).
+sync_home() {
+  local repo_dir=$1 sync_script=$2
+  if [[ -x $sync_script ]]; then
+    log "Syncing \$HOME → $repo_dir/Home/ ..."
+    "$sync_script" push 2>&1 | logger -t dotfiles-autocommit \
+      || warn "yadm-sync push had errors (non-fatal)"
   else
-    warn "Push failed or timed out — will retry next run (offline?)."
+    warn "yadm-sync.sh not found at $sync_script; skipping rsync step."
   fi
-else
-  warn "No git remote configured; skipping push."
-fi
+}
+
+# Stage tracked changes and commit; exit 0 when there is nothing to commit.
+commit_changes() {
+  local label=$1 timestamp host
+  git add -u
+  if git diff --cached --quiet; then
+    log "No changes to commit ($label)."
+    exit 0
+  fi
+  timestamp="$(date '+%Y-%m-%d %H:%M:%S')"
+  host="$(hostname -s 2> /dev/null || printf 'unknown')"
+  git commit -m "[${label}] ${host} ${timestamp}"
+  log "Committed: [${label}] ${host} ${timestamp}"
+}
+
+# Best-effort push; never blocks the caller.
+push_changes() {
+  if git remote get-url origin &> /dev/null; then
+    if timeout 30 git push --quiet 2>&1 | logger -t dotfiles-autocommit; then
+      log "Pushed to remote."
+    else
+      warn "Push failed or timed out — will retry next run (offline?)."
+    fi
+  else
+    warn "No git remote configured; skipping push."
+  fi
+}
+
+main() {
+  export LC_ALL=C
+  IFS=$'\n\t'
+  local label="${1:-auto-commit}" repo_dir sync_script
+  sync_script="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/yadm-sync.sh"
+  repo_dir="$(get_repo_dir)"
+  if [[ -z $repo_dir || ! -d $repo_dir/Home ]]; then
+    die "Cannot determine repo dir; aborting."
+  fi
+  sync_home "$repo_dir" "$sync_script"
+  cd "$repo_dir" || exit 1
+  commit_changes "$label"
+  push_changes
+}
+main "$@"
