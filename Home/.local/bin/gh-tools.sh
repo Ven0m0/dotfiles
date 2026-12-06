@@ -24,7 +24,9 @@ cmd_asset() {
   while getopts "r:o:s" opt; do
     case $opt in r) tag="$OPTARG" ;; o) out="$OPTARG" ;; s) exec > /dev/null ;; *) die "Invalid flag" ;; esac
   done
-  local args=(release download "${tag:-opt}" --repo "$repo" --pattern "$pattern" --clobber)
+  local args=(release download)
+  [[ -n $tag ]] && args+=("$tag")
+  args+=(--repo "$repo" --pattern "$pattern" --clobber)
   [[ -n $out ]] && args+=("--output" "$out")
   gh "${args[@]}" || die "Download failed"
 }
@@ -72,7 +74,7 @@ cmd_maint() {
   if [[ $mode =~ clean|both ]]; then
     log "Cleaning merged branches..."
     local -a branches
-    mapfile -t branches < <(git branch --merged | grep -vE '^\*|master|main|dev')
+    mapfile -t branches < <(git branch --merged | sed 's/^[[:space:]]*//' | grep -vE '^\*|^(master|main|dev)$')
     ((${#branches[@]} == 0)) && {
       echo "No branches to clean"
       return
