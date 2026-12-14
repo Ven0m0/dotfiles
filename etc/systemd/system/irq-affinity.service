@@ -1,0 +1,12 @@
+[Unit]
+Description=Pin device IRQs for low-latency gaming
+# Also runs after resume: taking CPUs offline during suspend resets its IRQs.
+After=systemd-modules-load.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+# exec, not oneshot: apply may wait for the NIC and must not hold up boot.
+Type=exec
+ExecStart=/usr/local/bin/irq-affinity apply
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
