@@ -175,6 +175,8 @@ target/
 # .NET / C# / F#
 #######################
 bin/
+# ...but keep user scripts
+!.local/bin/
 obj/
 *.user
 *.suo

@@ -323,6 +323,7 @@ Full setup:     setup.sh (one-shot bootstrap)
 | `pkgui.sh` | Unified Arch package TUI (fzf + paru/yay + AUR RPC) |
 | `systool.sh` | System maintenance (symlinks, swap, USB, parallel rsync) |
 | `deploy-system-configs.sh` | Tuckr/stow deployment wrapper |
+| `memclean.sh` | Reclaim RAM: close idle daemons, drop caches, compact, cycle swap; gaming-aware |
 | `irq-affinity.sh` | Pin GPU, USB and NIC IRQs to their own cores (`apply`/`status`) |
 | `lint-format.sh` | Multi-language lint/format framework |
 
